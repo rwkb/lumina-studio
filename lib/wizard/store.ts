@@ -48,6 +48,7 @@ interface WizardState {
   setScript: (script: VideoScript | null) => void;
   updateScript: (patch: Partial<VideoScript>) => void;
   setKeyframes: (keyframes: Keyframe[]) => void;
+  replaceKeyframe: (id: string, replacement: Partial<Keyframe>) => void;
   replaceKeyframeImage: (id: string, imageUrl: string) => void;
   toggleKeyframe: (id: string) => void;
   setGeneratedVideos: (videos: GeneratedVideo[]) => void;
@@ -126,6 +127,12 @@ export const useWizardStore = create<WizardState>()(
         ),
       setKeyframes: (keyframes) =>
         set({ keyframes, selectedKeyframeIds: keyframes.map((frame) => frame.id) }),
+      replaceKeyframe: (id, replacement) =>
+        set((state) => ({
+          keyframes: state.keyframes.map((frame) =>
+            frame.id === id ? { ...frame, ...replacement, id: frame.id } : frame,
+          ),
+        })),
       replaceKeyframeImage: (id, imageUrl) =>
         set((state) => ({
           keyframes: state.keyframes.map((frame) =>

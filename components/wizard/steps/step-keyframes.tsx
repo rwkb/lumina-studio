@@ -141,7 +141,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
   const keyframes = useWizardStore((state) => state.keyframes);
   const selectedKeyframeIds = useWizardStore((state) => state.selectedKeyframeIds);
   const setKeyframes = useWizardStore((state) => state.setKeyframes);
-  const replaceKeyframeImage = useWizardStore((state) => state.replaceKeyframeImage);
+  const replaceKeyframe = useWizardStore((state) => state.replaceKeyframe);
   const toggleKeyframe = useWizardStore((state) => state.toggleKeyframe);
   const demoMode = useWizardStore((state) => state.demoMode);
   const setStageTelemetry = useWizardStore((state) => state.setStageTelemetry);
@@ -263,16 +263,21 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
       setStageTelemetry('keyframes', stage);
       onStatusChange?.(toAPIStatus(stage.source, stage.status));
       if (data.keyframe) {
-        replaceKeyframeImage(id, data.keyframe.imageUrl);
+        replaceKeyframe(id, data.keyframe);
       } else if (data.keyframes?.[0]) {
-        replaceKeyframeImage(id, data.keyframes[0].imageUrl);
+        replaceKeyframe(id, data.keyframes[0]);
       }
     } catch (error) {
       console.error('Keyframe regeneration error:', error);
       // Fallback to alternate mock image
       const currentUrls = keyframes.map((k) => k.imageUrl);
       const newImageUrl = pickAlternateKeyframeImage(currentUrls);
-      replaceKeyframeImage(id, newImageUrl);
+      replaceKeyframe(id, {
+        imageUrl: newImageUrl,
+        source: 'fallback',
+        status: 'fallback',
+        error: error instanceof Error ? error.message : 'Keyframe regeneration failed',
+      });
       setStageTelemetry('keyframes', {
         source: 'fallback',
         status: 'fallback',
