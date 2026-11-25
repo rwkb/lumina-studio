@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown, ChevronUp, RefreshCw, Sparkles } from 'lucide-react';
-import type { APIStatus } from '@/components/wizard/api-status-indicator';
+import { toAPIStatus, type APIStatus } from '@/components/wizard/api-status-indicator';
 import { useWizardStore } from '@/lib/wizard/store';
 import type { VideoScript, WizardStep } from '@/lib/wizard/types';
 import { buildMockScript } from '@/lib/wizard/mock-data';
@@ -129,6 +129,8 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
   const script = useWizardStore((state) => state.script);
   const setScript = useWizardStore((state) => state.setScript);
   const updateScript = useWizardStore((state) => state.updateScript);
+  const demoMode = useWizardStore((state) => state.demoMode);
+  const setStageTelemetry = useWizardStore((state) => state.setStageTelemetry);
 
   const [isLoading, setIsLoading] = useState(!script);
   const [isRegenerating, setIsRegenerating] = useState(false);
@@ -149,7 +151,7 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
           const response = await fetch('/api/generate-script', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ product, variant: regenerateVariant }),
+            body: JSON.stringify({ product, variant: regenerateVariant, demoMode }),
             signal: controller.signal
           });
 
@@ -161,12 +163,27 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
 
           const data = await response.json();
           setScript(data.script);
-          onStatusChange?.('working');
+          const stage = {
+            ...(data.metadata || data.script),
+            source: data.source || data.script?.source || 'fallback',
+            status: data.status || data.script?.status || 'fallback',
+            requestId: data.requestId || data.script?.requestId,
+            elapsedMs: data.elapsedMs ?? data.script?.elapsedMs,
+            startedAt: new Date().toISOString(),
+          };
+          setStageTelemetry('script', stage);
+          onStatusChange?.(toAPIStatus(stage.source, stage.status));
         } catch (error) {
           console.error('Script generation error:', error);
           // Fallback to mock data on error
           const fallbackScript = buildMockScript(product, regenerateVariant);
           setScript(fallbackScript);
+          setStageTelemetry('script', {
+            source: 'fallback',
+            status: 'fallback',
+            error: error instanceof Error ? error.message : 'Script generation failed',
+            startedAt: new Date().toISOString(),
+          });
           onStatusChange?.('fallback');
         } finally {
           setIsLoading(false);
@@ -176,7 +193,7 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
       generate();
       return;
     }
-  }, [script, product, setScript, regenerateVariant]);
+  }, [script, product, setScript, regenerateVariant, demoMode, onStatusChange, setStageTelemetry]);
 
   const handleRegenerate = async () => {
     setIsRegenerating(true);
@@ -193,7 +210,7 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
       const response = await fetch('/api/generate-script', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ product, variant: nextVariant }),
+        body: JSON.stringify({ product, variant: nextVariant, demoMode }),
         signal: controller.signal
       });
 
@@ -205,12 +222,27 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
 
       const data = await response.json();
       setScript(data.script);
-      onStatusChange?.('working');
+      const stage = {
+        ...(data.metadata || data.script),
+        source: data.source || data.script?.source || 'fallback',
+        status: data.status || data.script?.status || 'fallback',
+        requestId: data.requestId || data.script?.requestId,
+        elapsedMs: data.elapsedMs ?? data.script?.elapsedMs,
+        startedAt: new Date().toISOString(),
+      };
+      setStageTelemetry('script', stage);
+      onStatusChange?.(toAPIStatus(stage.source, stage.status));
     } catch (error) {
       console.error('Script regeneration error:', error);
       // Fallback to mock data on error
       const fallbackScript = buildMockScript(product, nextVariant);
       setScript(fallbackScript);
+      setStageTelemetry('script', {
+        source: 'fallback',
+        status: 'fallback',
+        error: error instanceof Error ? error.message : 'Script regeneration failed',
+        startedAt: new Date().toISOString(),
+      });
       onStatusChange?.('fallback');
     } finally {
       setIsRegenerating(false);
@@ -240,6 +272,18 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
         title="Review your script"
         description="Our AI crafted a video script tailored to your product. Edit any section, then approve to generate keyframes."
       />
+
+      {script && (
+        <div className="mb-5 flex flex-wrap items-center gap-2 text-xs text-ink-500">
+          <span className="rounded-full bg-amber-100 px-2.5 py-1 font-medium text-amber-800">
+            {script.source === 'byteplus' ? 'BytePlus output' : 'Local fallback output'}
+          </span>
+          <span className="capitalize">Status: {script.status || 'fallback'}</span>
+          {script.elapsedMs !== undefined && <span>• {script.elapsedMs}ms</span>}
+          {script.requestId && <span className="break-all">• Request: {script.requestId}</span>}
+          {script.error && <span className="text-amber-700">• {script.error}</span>}
+        </div>
+      )}
 
       {isLoading ? (
         <LoadingSkeleton count={5} />

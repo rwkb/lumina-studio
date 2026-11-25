@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Download, RefreshCw, Play, Copy, Check } from 'lucide-react';
 import { useWizardStore } from '@/lib/wizard/store';
 import type { GeneratedVideo, WizardStep } from '@/lib/wizard/types';
-import type { APIStatus } from '@/components/wizard/api-status-indicator';
+import { toAPIStatus, type APIStatus } from '@/components/wizard/api-status-indicator';
 import { buildMockVideos } from '@/lib/wizard/mock-data';
 import { FALLBACK_VIDEO_URL } from '@/lib/wizard/fallback-data';
 import { StepHeading } from '../step-heading';
@@ -62,6 +62,15 @@ function VideoPlayerCard({ video, index }: VideoPlayerCardProps) {
       <div className="p-4">
         <h3 className="text-sm font-semibold text-ink-800">{video.title}</h3>
         <p className="mt-1 text-xs text-ink-500">{video.platform}</p>
+        <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-medium uppercase tracking-wide">
+          <span className="rounded-full bg-amber-100 px-2 py-1 text-amber-800">
+            {video.source === 'byteplus' ? 'BytePlus' : 'Local fallback'}
+          </span>
+          <span className="rounded-full bg-ink-100 px-2 py-1 text-ink-500">
+            {video.status || 'fallback'}
+          </span>
+        </div>
+        {video.error && <p className="mt-2 text-xs text-amber-700">{video.error}</p>}
       </div>
     </motion.div>
   );
@@ -202,63 +211,114 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
   const selectedKeyframeIds = useWizardStore((state) => state.selectedKeyframeIds);
   const generatedVideos = useWizardStore((state) => state.generatedVideos);
   const setGeneratedVideos = useWizardStore((state) => state.setGeneratedVideos);
+  const demoMode = useWizardStore((state) => state.demoMode);
+  const setStageTelemetry = useWizardStore((state) => state.setStageTelemetry);
 
   const [isGenerating, setIsGenerating] = useState(generatedVideos.length === 0);
   const [isRegenerating, setIsRegenerating] = useState(false);
 
-  // Generate videos on mount if not already generated
+  const requestSequence = useRef(0);
+  const activeController = useRef<AbortController | null>(null);
+
+  const generateVideos = useCallback(async (isRegeneration = false) => {
+    const sequence = requestSequence.current + 1;
+    requestSequence.current = sequence;
+    activeController.current?.abort();
+    const controller = new AbortController();
+    activeController.current = controller;
+    const startedAt = new Date().toISOString();
+
+    setIsGenerating(true);
+    if (isRegeneration) setIsRegenerating(true);
+    onStatusChange?.('checking');
+
+    const selectedKeyframes = keyframes.filter((keyframe) =>
+      selectedKeyframeIds.includes(keyframe.id),
+    );
+
+    try {
+      const response = await fetch('/api/generate-video', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          keyframes: selectedKeyframes,
+          product,
+          script,
+          demoMode,
+        }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) throw new Error('Failed to generate video');
+      const data = await response.json();
+      if (sequence !== requestSequence.current) return;
+
+      setGeneratedVideos(data.videos || []);
+      const videoStage = {
+        ...(data.metadata || {}),
+        source: data.source || data.metadata?.source || 'fallback',
+        status: data.status || data.metadata?.status || 'fallback',
+        error: data.error || data.metadata?.error,
+        requestId: data.requestId || data.metadata?.requestId,
+        taskId: data.metadata?.taskIds?.[0],
+        elapsedMs: data.elapsedMs ?? data.metadata?.elapsedMs,
+        startedAt,
+      };
+      setStageTelemetry('video', videoStage);
+      if (data.assembly) {
+        setStageTelemetry('assembly', {
+          ...data.assembly,
+          startedAt,
+        });
+      }
+      onStatusChange?.(toAPIStatus(videoStage.source, videoStage.status));
+    } catch (error) {
+      if (controller.signal.aborted || sequence !== requestSequence.current) return;
+
+      const fallbackVideos = buildMockVideos(selectedKeyframes, product, script!);
+      setGeneratedVideos(fallbackVideos);
+      setStageTelemetry('video', {
+        source: 'fallback',
+        status: 'fallback',
+        error: error instanceof Error ? error.message : 'Video generation failed',
+        startedAt,
+      });
+      setStageTelemetry('assembly', {
+        source: 'fallback',
+        status: 'fallback',
+        error: 'Assembly used the local playable fallback clip.',
+        startedAt,
+      });
+      onStatusChange?.('fallback');
+    } finally {
+      if (sequence === requestSequence.current) {
+        setIsGenerating(false);
+        setIsRegenerating(false);
+      }
+    }
+  }, [
+    demoMode,
+    keyframes,
+    onStatusChange,
+    product,
+    script,
+    selectedKeyframeIds,
+    setGeneratedVideos,
+    setStageTelemetry,
+  ]);
+
   useEffect(() => {
     if (generatedVideos.length === 0 && keyframes.length > 0) {
-      const generate = async () => {
-        try {
-          setIsGenerating(true);
-          
-          const selectedKeyframes = keyframes.filter((k) =>
-            selectedKeyframeIds.includes(k.id)
-          );
-
-          const response = await fetch('/api/generate-video', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ 
-              keyframes: selectedKeyframes, 
-              product, 
-              script 
-            }),
-          });
-
-          if (!response.ok) {
-            throw new Error('Failed to generate video');
-          }
-
-          const data = await response.json();
-          setGeneratedVideos(data.videos);
-        } catch (error) {
-          console.error('Video generation error:', error);
-          // Fallback to mock data on error
-          const selectedKeyframes = keyframes.filter((k) =>
-            selectedKeyframeIds.includes(k.id)
-          );
-          const fallbackVideos = buildMockVideos(selectedKeyframes, product, script!);
-          setGeneratedVideos(fallbackVideos);
-        } finally {
-          setIsGenerating(false);
-        }
-      };
-
-      generate();
-      return;
+      void generateVideos();
     } else if (generatedVideos.length > 0) {
       setIsGenerating(false);
     }
-  }, [
-    generatedVideos.length,
-    keyframes,
-    selectedKeyframeIds,
-    product,
-    script,
-    setGeneratedVideos,
-  ]);
+
+    return () => {
+      activeController.current?.abort();
+    };
+  }, [generatedVideos.length, keyframes.length, generateVideos]);
+
 
   const handleDownload = async (video: GeneratedVideo) => {
     // TODO: BACKEND - Implement actual video download from BytePlus CDN
@@ -272,20 +332,7 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
   };
 
   const handleRegenerate = async () => {
-    // TODO: BACKEND - Call Seedance API to regenerate videos with different parameters
-    setIsRegenerating(true);
-    setIsGenerating(true);
-    setGeneratedVideos([]);
-
-    // Simulate regeneration delay
-    await new Promise((resolve) => setTimeout(resolve, 4000));
-
-    const selectedKeyframes = keyframes.filter((k) => selectedKeyframeIds.includes(k.id));
-    const videos = buildMockVideos(selectedKeyframes, product, script!);
-    setGeneratedVideos(videos);
-
-    setIsGenerating(false);
-    setIsRegenerating(false);
+    await generateVideos(true);
   };
 
   const handleBack = () => {

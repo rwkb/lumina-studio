@@ -117,6 +117,18 @@ export function StepResult({ onNavigate }: StepResultProps) {
                     {latestVideo.platform}
                   </span>
                 </div>
+                <div className="mb-5 flex flex-wrap items-center gap-2 text-xs text-ink-500">
+                  <span className="rounded-full bg-amber-100 px-2.5 py-1 font-medium text-amber-800">
+                    {latestVideo.source === 'byteplus' ? 'BytePlus output' : 'Local fallback output'}
+                  </span>
+                  <span className="capitalize">Status: {latestVideo.status || 'fallback'}</span>
+                  {latestVideo.elapsedMs !== undefined && <span>• {latestVideo.elapsedMs}ms</span>}
+                  {latestVideo.requestId && <span className="break-all">• Request: {latestVideo.requestId}</span>}
+                  {latestVideo.taskId && <span className="break-all">• Task: {latestVideo.taskId}</span>}
+                </div>
+                {latestVideo.error && (
+                  <p className="mb-5 text-sm text-amber-700">{latestVideo.error}</p>
+                )}
 
                 <h3 className="mb-4 text-xl font-semibold text-ink-900 lg:text-2xl">
                   {product.name || 'Your Video'}

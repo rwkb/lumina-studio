@@ -1,0 +1,28 @@
+{
+  "id": "FEAT-003",
+  "type": "feat",
+  "description": "Expose honest stage telemetry and safe demo mode in the existing five-step wizard, fix the Step 4 regeneration race, and remove the requested hook dependency warnings without changing the wizard layout or persisted core data shape.",
+  "status": "completed",
+  "steps": [
+    "Add the collapsible SA Demo Telemetry component using existing Collapsible and Switch primitives, and wire persisted stage telemetry/demo mode into WizardShell and the compact API status bar.",
+    "Update script, keyframe, video, and result steps to consume source/status/error/request/task/elapsed metadata, send demo-mode flags, and show local fallback results clearly.",
+    "Replace Step 4 clear-and-sleep regeneration with one cancellable generation path that ignores stale responses and calls setVideoStatus for all stage outcomes.",
+    "Complete the Step 2 and Step 3 effect dependencies with stable snapshots/callbacks, then run the full verification commands and inspect the five-step/demo UI behavior."
+  ],
+  "acceptance_criteria": [
+    "The wizard has a collapsible SA Demo Telemetry view showing script, keyframes, video, and assembly status, source, elapsed time, and available request/task IDs.",
+    "Cached/Demo Fallback Mode is toggleable and persisted, bypasses provider calls, and visibly labels fallback output.",
+    "Manual video regeneration cannot race the initial generation effect or overwrite a newer response.",
+    "The requested hook dependency warnings in step-script-review.tsx and step-keyframes.tsx are resolved without a re-fetch loop.",
+    "The five-step wizard, visual styling, core Zustand persistence fields, and navigation remain intact."
+  ],
+  "verification": [
+    "npm run typecheck",
+    "npm run lint",
+    "npm run build",
+    "npm run verify:phase2-assets",
+    "Run the wizard in demo mode and inspect telemetry/source labels, targeted keyframe regeneration, video regeneration, and local media playback."
+  ],
+  "blocked_reason": null,
+  "findings": "Completed the wizard telemetry and demo-mode UI without changing the five-step layout or core persisted field names. Added the collapsible SA Demo Telemetry panel with persisted Cached/Demo Fallback Mode, stage source/status/error/elapsed/request/task details for script, keyframes, video, and assembly, and compact API status source labeling. Script, keyframe, video, and result steps now consume and visibly label generation metadata and send demoMode to routes. Step 4 now uses one cancellable, sequence-checked generation path for initial and manual generation, preserves newer responses, and reports every video/assembly outcome through setVideoStatus and persisted telemetry. Fixed the Step 2/3 effect dependencies without a re-fetch loop and added targeted keyframe regeneration telemetry. Verified npm run verify:phase2-assets, npm run typecheck, npm run lint, npm run build, the no-credential demo route contract, and targeted keyframe regeneration. Lint passes with only the existing img-element warnings. Live BytePlus/TTS/FFmpeg behavior remains credential/tool dependent and was not claimed as live-verified."
+}

@@ -8,6 +8,7 @@ import { SiteFooter } from '@/components/layout/site-footer';
 import { ProgressStepper } from './progress-stepper';
 import { Button } from '@/components/ui/button';
 import { APIStatusBar, type APIStatus } from './api-status-indicator';
+import { SADemoTelemetry } from './sa-demo-telemetry';
 import { StepProductInput } from './steps/step-product-input';
 import { StepScriptReview } from './steps/step-script-review';
 import { StepKeyframes } from './steps/step-keyframes';
@@ -42,6 +43,9 @@ export function WizardShell() {
   const script = useWizardStore((state) => state.script);
   const selectedKeyframeIds = useWizardStore((state) => state.selectedKeyframeIds);
   const generatedVideos = useWizardStore((state) => state.generatedVideos);
+  const demoMode = useWizardStore((state) => state.demoMode);
+  const telemetry = useWizardStore((state) => state.telemetry);
+  const setDemoMode = useWizardStore((state) => state.setDemoMode);
   const goToStep = useWizardStore((state) => state.goToStep);
   const resetWizard = useWizardStore((state) => state.resetWizard);
 
@@ -100,6 +104,12 @@ export function WizardShell() {
             textStatus={textStatus}
             imageStatus={imageStatus}
             videoStatus={videoStatus}
+            telemetry={telemetry}
+          />
+          <SADemoTelemetry
+            telemetry={telemetry}
+            demoMode={demoMode}
+            onDemoModeChange={setDemoMode}
           />
         </div>
         

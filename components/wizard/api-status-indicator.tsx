@@ -3,8 +3,16 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import type { GenerationSource, WizardTelemetry } from '@/lib/wizard/types';
 
 export type APIStatus = 'working' | 'partial' | 'fallback' | 'checking' | 'idle';
+
+export function toAPIStatus(source?: GenerationSource, status?: string): APIStatus {
+  if (source === 'fallback' || status === 'fallback' || status === 'error') return 'fallback';
+  if (status === 'partial') return 'partial';
+  if (source === 'byteplus' && status === 'success') return 'working';
+  return 'idle';
+}
 
 interface APIStatusIndicatorProps {
   status: APIStatus;
@@ -78,15 +86,51 @@ interface APIStatusBarProps {
   textStatus: APIStatus;
   imageStatus: APIStatus;
   videoStatus: APIStatus;
+  telemetry?: WizardTelemetry;
   className?: string;
 }
 
-export function APIStatusBar({ textStatus, imageStatus, videoStatus, className }: APIStatusBarProps) {
+function statusSource(telemetry: WizardTelemetry | undefined, stage: keyof WizardTelemetry): GenerationSource | undefined {
+  return telemetry?.[stage]?.source;
+}
+
+export function APIStatusBar({
+  textStatus,
+  imageStatus,
+  videoStatus,
+  telemetry,
+  className,
+}: APIStatusBarProps) {
   return (
     <div className={cn('flex flex-wrap items-center gap-3', className)}>
       <APIStatusIndicator status={textStatus} label="Text API" />
       <APIStatusIndicator status={imageStatus} label="Image API" />
       <APIStatusIndicator status={videoStatus} label="Video API" />
+      {telemetry?.assembly && (
+        <APIStatusIndicator
+          status={telemetry.assembly.source === 'fallback' ? 'fallback' : 'working'}
+          label="Assembly"
+        />
+      )}
+      {telemetry && (
+        <span className="text-xs text-ink-400">
+          {[
+            statusSource(telemetry, 'script'),
+            statusSource(telemetry, 'keyframes'),
+            statusSource(telemetry, 'video'),
+          ].filter(Boolean).length > 0
+            ? [
+                statusSource(telemetry, 'script'),
+                statusSource(telemetry, 'keyframes'),
+                statusSource(telemetry, 'video'),
+              ]
+                .filter(Boolean)
+                .every((source) => source === 'fallback')
+              ? 'Local fallback output'
+              : 'Stage telemetry active'
+            : 'No stage results yet'}
+        </span>
+      )}
     </div>
   );
 }

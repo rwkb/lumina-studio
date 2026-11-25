@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 import { Check, RefreshCw } from 'lucide-react';
 import { useWizardStore, MIN_SELECTED_KEYFRAMES } from '@/lib/wizard/store';
 import type { Keyframe, WizardStep } from '@/lib/wizard/types';
-import type { APIStatus } from '@/components/wizard/api-status-indicator';
+import { toAPIStatus, type APIStatus } from '@/components/wizard/api-status-indicator';
 import { buildMockKeyframes, pickAlternateKeyframeImage } from '@/lib/wizard/mock-data';
 import { FALLBACK_KEYFRAMES } from '@/lib/wizard/fallback-data';
 import { StepHeading } from '../step-heading';
@@ -78,7 +78,12 @@ function KeyframeCard({
 
       {/* Label & Actions */}
       <div className="flex items-center justify-between gap-3 p-4">
-        <h3 className="text-sm font-semibold text-ink-800">{keyframe.label}</h3>
+        <div>
+          <h3 className="text-sm font-semibold text-ink-800">{keyframe.label}</h3>
+          <p className="mt-1 text-[11px] font-medium uppercase tracking-wide text-ink-400">
+            {keyframe.source === 'byteplus' ? 'BytePlus' : 'Local fallback'} · {keyframe.status || 'fallback'}
+          </p>
+        </div>
 
         <Button
           variant="ghost"
@@ -138,6 +143,8 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
   const setKeyframes = useWizardStore((state) => state.setKeyframes);
   const replaceKeyframeImage = useWizardStore((state) => state.replaceKeyframeImage);
   const toggleKeyframe = useWizardStore((state) => state.toggleKeyframe);
+  const demoMode = useWizardStore((state) => state.demoMode);
+  const setStageTelemetry = useWizardStore((state) => state.setStageTelemetry);
 
   const [isLoading, setIsLoading] = useState(keyframes.length === 0);
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
@@ -162,7 +169,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
           const response = await fetch('/api/generate-keyframes', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ product, script }),
+            body: JSON.stringify({ product, script, demoMode }),
             signal: controller.signal
           });
 
@@ -178,55 +185,18 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
 
           const data = await response.json();
           
-          // Log detailed response metadata for debugging
-          console.log('[Keyframes] Received response metadata:', {
-            success: data.success,
-            usedFallback: data.usedFallback,
-            fallbackCount: data.fallbackCount,
-            successCount: data.successCount,
-            errorDetails: data.errorDetails,
-            metadata: data.metadata
-          });
-          
-          // Log warning if fallbacks were used
-          if (data.usedFallback && data.fallbackCount > 0) {
-            console.warn(`[Keyframes] ⚠️ ${data.fallbackCount}/4 images are fallbacks (invisible 1x1 pixels)`);
-            if (data.errorDetails && data.errorDetails.length > 0) {
-              console.warn('[Keyframes] Error details:', data.errorDetails);
-            }
-          }
-          
-          // Development mode: log detailed error information
-          if (process.env.NODE_ENV === 'development' && data.errorDetails?.length > 0) {
-            console.group('[Keyframes] Detailed error information:');
-            data.errorDetails.forEach((err: string, i: number) => {
-              console.error(`  [${i + 1}] ${err}`);
-            });
-            console.groupEnd();
-          }
-          
           setKeyframes(data.keyframes);
-          
-          // Determine API status based on actual response metadata
-          let apiStatus: APIStatus;
-          if (data.success === true && data.fallbackCount === 0) {
-            // All images generated successfully from BytePlus API
-            apiStatus = 'working';
-            console.log('[Keyframes] API status: working (all real images)');
-          } else if (data.success === true && data.fallbackCount > 0) {
-            // Partial success: some real images, some fallbacks
-            apiStatus = 'partial';
-            console.log(`[Keyframes] API status: partial (${data.successCount} real, ${data.fallbackCount} fallbacks)`);
-          } else {
-            // All images are fallbacks - API effectively failed
-            apiStatus = 'fallback';
-            console.log('[Keyframes] API status: fallback (all images are fallbacks)');
-          }
-          
-          // Notify parent of API status
-          if (onStatusChange) {
-            onStatusChange(apiStatus);
-          }
+          const stage = {
+            ...(data.metadata || {}),
+            source: data.source || data.metadata?.source || 'fallback',
+            status: data.status || data.metadata?.status || 'fallback',
+            error: data.error || data.metadata?.error,
+            requestId: data.requestId || data.metadata?.requestId,
+            elapsedMs: data.elapsedMs ?? data.metadata?.elapsedMs,
+            startedAt: new Date().toISOString(),
+          };
+          setStageTelemetry('keyframes', stage);
+          onStatusChange?.(toAPIStatus(stage.source, stage.status));
         } catch (error) {
           console.error('[Keyframes] Generation error:', error);
           
@@ -234,6 +204,12 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
           if (onStatusChange) {
             onStatusChange('fallback');
           }
+          setStageTelemetry('keyframes', {
+            source: 'fallback',
+            status: 'fallback',
+            error: error instanceof Error ? error.message : 'Keyframe generation failed',
+            startedAt: new Date().toISOString(),
+          });
           
           // Fallback to mock data on error
           const fallbackKeyframes = buildMockKeyframes(product.imageUrl);
@@ -246,7 +222,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
       generate();
       return;
     }
-  }, [keyframes.length, product.imageUrl, product.name, product.description, setKeyframes]);
+  }, [keyframes.length, product, setKeyframes, demoMode, onStatusChange, setStageTelemetry]);
 
   const handleRegenerate = async (id: string) => {
     setRegeneratingId(id);
@@ -265,7 +241,8 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
         body: JSON.stringify({ 
           product, 
           script,
-          regenerateIndex: index 
+          regenerateIndex: index,
+          demoMode,
         }),
       });
 
@@ -274,18 +251,35 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
       }
 
       const data = await response.json();
-      
-          if (data.keyframe) {
-            replaceKeyframeImage(id, data.keyframe.imageUrl);
-          } else if (data.keyframes?.[0]) {
-            replaceKeyframeImage(id, data.keyframes[0].imageUrl);
-          }
+      const stage = {
+        ...(data.metadata || {}),
+        source: data.source || data.metadata?.source || 'fallback',
+        status: data.status || data.metadata?.status || 'fallback',
+        error: data.error || data.metadata?.error,
+        requestId: data.requestId || data.metadata?.requestId,
+        elapsedMs: data.elapsedMs ?? data.metadata?.elapsedMs,
+        startedAt: new Date().toISOString(),
+      };
+      setStageTelemetry('keyframes', stage);
+      onStatusChange?.(toAPIStatus(stage.source, stage.status));
+      if (data.keyframe) {
+        replaceKeyframeImage(id, data.keyframe.imageUrl);
+      } else if (data.keyframes?.[0]) {
+        replaceKeyframeImage(id, data.keyframes[0].imageUrl);
+      }
     } catch (error) {
       console.error('Keyframe regeneration error:', error);
       // Fallback to alternate mock image
       const currentUrls = keyframes.map((k) => k.imageUrl);
       const newImageUrl = pickAlternateKeyframeImage(currentUrls);
       replaceKeyframeImage(id, newImageUrl);
+      setStageTelemetry('keyframes', {
+        source: 'fallback',
+        status: 'fallback',
+        error: error instanceof Error ? error.message : 'Keyframe regeneration failed',
+        startedAt: new Date().toISOString(),
+      });
+      onStatusChange?.('fallback');
     } finally {
       setRegeneratingId(null);
     }
