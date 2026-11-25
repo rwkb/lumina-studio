@@ -38,6 +38,10 @@ export interface GenerationMetadata {
   requestId?: string;
   taskId?: string;
   elapsedMs?: number;
+  tts?: {
+    status: 'unavailable' | 'configured';
+    error?: string;
+  };
 }
 
 export interface StageTelemetry extends GenerationMetadata {

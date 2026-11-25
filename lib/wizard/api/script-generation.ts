@@ -72,7 +72,10 @@ function parseJsonResponse(response: string): unknown {
 
 function isValidScript(value: unknown): value is RawScript {
   if (!value || typeof value !== 'object') return false;
-  return SCRIPT_FIELDS.every((field) => typeof (value as Record<string, unknown>)[field] === 'string');
+  return SCRIPT_FIELDS.every((field) => {
+    const fieldValue = (value as Record<string, unknown>)[field];
+    return typeof fieldValue === 'string' && fieldValue.trim().length > 0;
+  });
 }
 
 function fallbackScript(

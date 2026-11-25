@@ -179,14 +179,17 @@ export async function generateTextWithMetadata(
         model: SEED_LLM_MODEL,
         stream: false,
         input: [
+          ...(systemPrompt
+            ? [
+                {
+                  role: 'system',
+                  content: [{ type: 'input_text', text: systemPrompt }],
+                },
+              ]
+            : []),
           {
             role: 'user',
-            content: [
-              {
-                type: 'input_text',
-                text: systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt,
-              },
-            ],
+            content: [{ type: 'input_text', text: prompt }],
           },
         ],
       }),

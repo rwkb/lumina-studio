@@ -39,7 +39,7 @@ function outputUrl(filename: string): string {
  */
 export async function assembleVideos(
   videos: GeneratedVideo[],
-  options?: { requestId?: string },
+  options?: { requestId?: string; deadlineMs?: number },
 ): Promise<AssemblyResult> {
   const startedAt = Date.now();
   const fallbackUrl = playableClip(videos);
@@ -93,7 +93,7 @@ export async function assembleVideos(
         '+faststart',
         outputPath,
       ],
-      { timeout: 120_000, windowsHide: true },
+      { timeout: Math.max(1_000, options?.deadlineMs || 30_000), windowsHide: true },
     );
 
     const allProvider = videos.every((video) => video.source === 'byteplus');

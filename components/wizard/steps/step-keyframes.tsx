@@ -138,6 +138,7 @@ interface StepKeyframesProps {
 
 export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps) {
   const product = useWizardStore((state) => state.product);
+  const script = useWizardStore((state) => state.script);
   const keyframes = useWizardStore((state) => state.keyframes);
   const selectedKeyframeIds = useWizardStore((state) => state.selectedKeyframeIds);
   const setKeyframes = useWizardStore((state) => state.setKeyframes);
@@ -151,40 +152,32 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
 
   useEffect(() => {
     if (keyframes.length === 0 && product.name && product.description) {
-      // Call API to generate keyframes
+      const controller = new AbortController();
+      let cancelled = false;
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
       const generate = async () => {
         try {
           setIsLoading(true);
-          console.log('[Keyframes] Starting generation for:', product.name);
-          
-          // We need the script from the store for context
-          const script = useWizardStore.getState().script;
-          
-          console.log('[Keyframes] Calling /api/generate-keyframes...');
-          
-          // Add timeout to fetch (60 seconds)
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 60000);
-          
+          timeoutId = setTimeout(() => controller.abort(), 60000);
+
           const response = await fetch('/api/generate-keyframes', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ product, script, demoMode }),
-            signal: controller.signal
+            signal: controller.signal,
           });
 
-          clearTimeout(timeoutId);
+          if (timeoutId) clearTimeout(timeoutId);
+          if (cancelled) return;
 
-          console.log('[Keyframes] Response status:', response.status);
-          
           if (!response.ok) {
-            const errorText = await response.text();
-            console.error('[Keyframes] API error:', response.status, errorText);
             throw new Error('Failed to generate keyframes');
           }
 
           const data = await response.json();
-          
+          if (cancelled) return;
+
           setKeyframes(data.keyframes);
           const stage = {
             ...(data.metadata || {}),
@@ -198,9 +191,8 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
           setStageTelemetry('keyframes', stage);
           onStatusChange?.(toAPIStatus(stage.source, stage.status));
         } catch (error) {
-          console.error('[Keyframes] Generation error:', error);
-          
-          // Notify parent of fallback status
+          if (cancelled) return;
+
           if (onStatusChange) {
             onStatusChange('fallback');
           }
@@ -210,19 +202,22 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
             error: error instanceof Error ? error.message : 'Keyframe generation failed',
             startedAt: new Date().toISOString(),
           });
-          
-          // Fallback to mock data on error
+
           const fallbackKeyframes = buildMockKeyframes(product.imageUrl);
           setKeyframes(fallbackKeyframes);
         } finally {
-          setIsLoading(false);
+          if (!cancelled) setIsLoading(false);
         }
       };
 
-      generate();
-      return;
+      void generate();
+      return () => {
+        cancelled = true;
+        controller.abort();
+        if (timeoutId) clearTimeout(timeoutId);
+      };
     }
-  }, [keyframes.length, product, setKeyframes, demoMode, onStatusChange, setStageTelemetry]);
+  }, [demoMode, keyframes.length, onStatusChange, product, script, setKeyframes, setStageTelemetry]);
 
   const handleRegenerate = async (id: string) => {
     setRegeneratingId(id);

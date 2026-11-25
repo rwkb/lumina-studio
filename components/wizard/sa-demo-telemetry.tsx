@@ -62,6 +62,12 @@ function StageDetails({ stage }: { stage?: StageTelemetry }) {
         </div>
       )}
       {stage.error && <p className="break-words text-amber-700">{stage.error}</p>}
+      {stage.tts && (
+        <p className="break-words text-amber-700">
+          TTS: {stage.tts.status}
+          {stage.tts.error ? ` — ${stage.tts.error}` : ''}
+        </p>
+      )}
     </div>
   );
 }

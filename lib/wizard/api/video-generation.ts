@@ -8,7 +8,11 @@ interface VideoGenerationOptions {
   demoMode?: boolean;
   duration?: number;
   resolution?: string;
+  totalDeadlineMs?: number;
 }
+
+const DEFAULT_TOTAL_DEADLINE_MS = 140_000;
+const MAX_CLIP_DEADLINE_MS = 90_000;
 
 function durationInSeconds(duration: ProductDraft['duration']): number {
   const seconds = Number.parseInt(duration, 10);
@@ -74,11 +78,36 @@ export async function generateVideos(
   const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !process.env.ARK_API_KEY;
   const duration = options?.duration || durationInSeconds(product.duration);
   const resolution = options?.resolution || '9:16_720p';
+  const totalDeadlineMs = Math.min(
+    Math.max(options?.totalDeadlineMs || DEFAULT_TOTAL_DEADLINE_MS, 1_000),
+    DEFAULT_TOTAL_DEADLINE_MS,
+  );
+  const orchestrationStartedAt = Date.now();
   const videos: GeneratedVideo[] = [];
 
   for (let index = 0; index < keyframes.length; index++) {
     const keyframe = keyframes[index];
     const startedAt = Date.now();
+    const remainingMs = totalDeadlineMs - (Date.now() - orchestrationStartedAt);
+    const remainingClips = keyframes.length - index;
+    const clipDeadlineMs = Math.min(
+      MAX_CLIP_DEADLINE_MS,
+      Math.floor(remainingMs / remainingClips),
+    );
+
+    if (clipDeadlineMs < 1_000) {
+      videos.push(
+        fallbackVideo(
+          keyframe,
+          product,
+          script,
+          'Video generation budget exhausted before this clip started',
+          { elapsedMs: Date.now() - startedAt },
+          index,
+        ),
+      );
+      continue;
+    }
     if (demoMode) {
       videos.push(
         fallbackVideo(keyframe, product, script, 'Demo/fallback mode enabled', {
@@ -95,6 +124,7 @@ export async function generateVideos(
           `Create an engaging ${product.platform} video for ${product.name}. ${script.body}`,
         duration,
         resolution,
+        deadlineMs: clipDeadlineMs,
       });
       videos.push({
         id: `video-${Date.now()}-${index}`,

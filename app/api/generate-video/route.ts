@@ -6,6 +6,8 @@ import { generateVideos } from '@/lib/wizard/api/video-generation';
 import type { Keyframe, ProductDraft, VideoScript } from '@/lib/wizard/types';
 
 export const maxDuration = 180;
+const VIDEO_GENERATION_BUDGET_MS = 140_000;
+const ASSEMBLY_BUDGET_MS = 30_000;
 
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
@@ -47,6 +49,7 @@ export async function POST(request: NextRequest) {
       demoMode,
       duration,
       resolution,
+      totalDeadlineMs: VIDEO_GENERATION_BUDGET_MS,
     });
     const successfulCount = videos.filter((video) => video.status === 'success').length;
     const source = successfulCount === videos.length ? 'byteplus' : 'fallback';
@@ -58,7 +61,28 @@ export async function POST(request: NextRequest) {
     const elapsedMs = Date.now() - startedAt;
     const requestedDuration = duration || Number.parseInt(product.duration, 10) || 30;
     const requestedResolution = resolution || '9:16_720p';
-    const assembly = await assembleVideos(videos, { requestId });
+    const assembly = await assembleVideos(videos, {
+      requestId,
+      deadlineMs: ASSEMBLY_BUDGET_MS,
+    });
+    const assemblySucceeded = Boolean(
+      assembly.videoUrl && (assembly.status === 'success' || assembly.status === 'partial'),
+    );
+    const resultVideos = assemblySucceeded
+      ? videos.map((video, index) =>
+          index === 0
+            ? {
+                ...video,
+                videoUrl: assembly.videoUrl as string,
+                title: `${product.name} | Assembled video`,
+                source: assembly.source,
+                status: assembly.status,
+                requestId: assembly.requestId || video.requestId || requestId,
+                elapsedMs: assembly.elapsedMs,
+              }
+            : video,
+        )
+      : videos;
     const error = videos.find((video) => video.error)?.error || assembly.error;
     const metadata = {
       source,
@@ -74,7 +98,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: source === 'byteplus' && status === 'success',
-      videos: videos.map((video) => ({
+      videos: resultVideos.map((video) => ({
         ...video,
         requestId: video.requestId || requestId,
         elapsedMs: video.elapsedMs ?? elapsedMs,
