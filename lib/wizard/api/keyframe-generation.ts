@@ -1,6 +1,6 @@
 /** Keyframe generation through BytePlus Seedream with explicit fallback metadata. */
 
-import { generateImageFromPrompt } from '@/lib/api/byteplus-client';
+import { BytePlusClientError, generateImageFromPromptWithMetadata } from '@/lib/api/byteplus-client';
 import { FALLBACK_KEYFRAMES } from '../fallback-data';
 import { KEYFRAME_LABELS, type Keyframe, type ProductDraft, type VideoScript } from '../types';
 import type { GenerationSource, GenerationStatus } from '../types';
@@ -13,21 +13,44 @@ export interface KeyframeGenerationResult {
   source: GenerationSource;
   status: GenerationStatus;
   error?: string;
+  requestId?: string;
   elapsedMs?: number;
 }
 
 function publicError(error: unknown): string {
+  if (error instanceof BytePlusClientError && error.code === 'timeout') {
+    return 'Keyframe provider timed out';
+  }
+  if (error instanceof BytePlusClientError && error.code === 'configuration') {
+    return 'Keyframe provider credentials are not configured';
+  }
   return error instanceof Error && error.message.includes('invalid')
     ? 'Provider returned an invalid image response'
     : 'Keyframe provider unavailable';
 }
 
-function fallbackFrame(index: number, error?: string): Keyframe {
+function errorMetadata(error: unknown): { requestId?: string; elapsedMs?: number } {
+  if (error instanceof BytePlusClientError) {
+    return {
+      ...(error.requestId ? { requestId: error.requestId } : {}),
+      elapsedMs: error.elapsedMs,
+    };
+  }
+  return {};
+}
+
+function fallbackFrame(
+  index: number,
+  error?: string,
+  metadata?: { requestId?: string; elapsedMs?: number },
+): Keyframe {
   const frame = FALLBACK_KEYFRAMES[index];
   return {
     ...frame,
     id: `kf-${Date.now()}-${index}`,
     ...(error ? { error } : {}),
+    ...(metadata?.requestId ? { requestId: metadata.requestId } : {}),
+    ...(metadata?.elapsedMs !== undefined ? { elapsedMs: metadata.elapsedMs } : {}),
   };
 }
 
@@ -44,6 +67,7 @@ function resultMetadata(
       : successCount > 0
         ? 'partial'
         : 'fallback';
+  const requestId = keyframes.find((frame) => frame.requestId)?.requestId;
   return {
     keyframes,
     successCount,
@@ -52,6 +76,7 @@ function resultMetadata(
     source: successCount === keyframes.length ? 'byteplus' : 'fallback',
     status,
     ...(errorDetails[0] ? { error: errorDetails[0] } : {}),
+    ...(requestId ? { requestId } : {}),
     elapsedMs: Date.now() - startedAt,
   };
 }
@@ -79,23 +104,32 @@ export async function generateKeyframes(
 
   for (let index = 0; index < KEYFRAME_LABELS.length; index++) {
     const label = KEYFRAME_LABELS[index];
+    const frameStartedAt = Date.now();
     try {
-      const imageUrl = await generateImageFromPrompt(
+      const generated = await generateImageFromPromptWithMetadata(
         buildKeyframePrompt(product, script, label),
-        { size: '2k' },
+        {
+          size: '2k',
+          referenceImageUrl: product.imageUrl || undefined,
+        },
       );
       keyframes.push({
         id: `kf-${startedAt}-${index}`,
         label,
-        imageUrl,
+        imageUrl: generated.imageUrl,
         source: 'byteplus',
         status: 'success',
+        ...(generated.requestId ? { requestId: generated.requestId } : {}),
+        elapsedMs: generated.elapsedMs,
       });
       successCount++;
     } catch (error) {
       const message = publicError(error);
       errorDetails.push(`[${label}] ${message}`);
-      keyframes.push(fallbackFrame(index, message));
+      keyframes.push(fallbackFrame(index, message, {
+        ...errorMetadata(error),
+        elapsedMs: errorMetadata(error).elapsedMs || Date.now() - frameStartedAt,
+      }));
     }
   }
 
@@ -122,17 +156,22 @@ export async function regenerateKeyframe(
   }
 
   try {
-    const imageUrl = await generateImageFromPrompt(
+    const generated = await generateImageFromPromptWithMetadata(
       buildKeyframePrompt(product, script, label),
-      { size: '2k' },
+      {
+        size: '2k',
+        referenceImageUrl: product.imageUrl || undefined,
+      },
     );
     return resultMetadata(
       [{
         id: `kf-${startedAt}-${index}`,
         label,
-        imageUrl,
+        imageUrl: generated.imageUrl,
         source: 'byteplus',
         status: 'success',
+        ...(generated.requestId ? { requestId: generated.requestId } : {}),
+        elapsedMs: generated.elapsedMs,
       }],
       1,
       [],
@@ -140,7 +179,7 @@ export async function regenerateKeyframe(
     );
   } catch (error) {
     const message = publicError(error);
-    return resultMetadata([fallbackFrame(index, message)], 0, [message], startedAt);
+    return resultMetadata([fallbackFrame(index, message, errorMetadata(error))], 0, [message], startedAt);
   }
 }
 
@@ -163,5 +202,8 @@ Product description: ${product.description}.
 Story context: ${script.body}.
 Uploaded product image reference: ${product.imageUrl || 'not provided'}.
 Platform: ${product.platform}.
+Duration: ${product.duration}.
+Language: ${product.language}.
+Brand notes: ${product.brandNotes || 'None provided'}.
 Output a vertical 9:16 high-resolution image with no text, logos, or watermarks.`;
 }

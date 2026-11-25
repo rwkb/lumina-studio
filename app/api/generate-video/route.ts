@@ -1,8 +1,11 @@
-/** API route for video generation with explicit provider/fallback metadata. */
+/** API route for video generation with explicit provider/fallback and assembly metadata. */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { assembleVideos } from '@/lib/wizard/api/assembly';
 import { generateVideos } from '@/lib/wizard/api/video-generation';
 import type { Keyframe, ProductDraft, VideoScript } from '@/lib/wizard/types';
+
+export const maxDuration = 180;
 
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
@@ -10,11 +13,20 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { keyframes, product, script, demoMode = false } = body as {
+    const {
+      keyframes,
+      product,
+      script,
+      demoMode = false,
+      duration,
+      resolution,
+    } = body as {
       keyframes?: Keyframe[];
       product?: ProductDraft;
       script?: VideoScript;
       demoMode?: boolean;
+      duration?: number;
+      resolution?: string;
     };
 
     if (!keyframes || keyframes.length === 0) {
@@ -31,21 +43,49 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const videos = await generateVideos(keyframes, product, script, { demoMode });
-    const source = videos.every((video) => video.source === 'byteplus') ? 'byteplus' : 'fallback';
-    const status = videos.every((video) => video.status === 'success') ? 'success' : 'fallback';
+    const videos = await generateVideos(keyframes, product, script, {
+      demoMode,
+      duration,
+      resolution,
+    });
+    const successfulCount = videos.filter((video) => video.status === 'success').length;
+    const source = successfulCount === videos.length ? 'byteplus' : 'fallback';
+    const status = successfulCount === videos.length
+      ? 'success'
+      : successfulCount > 0
+        ? 'partial'
+        : 'fallback';
     const elapsedMs = Date.now() - startedAt;
-    const error = videos.find((video) => video.error)?.error;
-    const metadata = { source, status, error, requestId, elapsedMs };
-
-    return NextResponse.json({
-      success: source === 'byteplus',
-      videos: videos.map((video) => ({ ...video, requestId, elapsedMs })),
+    const requestedDuration = duration || Number.parseInt(product.duration, 10) || 30;
+    const requestedResolution = resolution || '9:16_720p';
+    const assembly = await assembleVideos(videos, { requestId });
+    const error = videos.find((video) => video.error)?.error || assembly.error;
+    const metadata = {
       source,
       status,
       error,
       requestId,
       elapsedMs,
+      taskIds: videos.map((video) => video.taskId).filter(Boolean),
+      providerRequestIds: videos.map((video) => video.requestId).filter(Boolean),
+      generation: { duration: requestedDuration, resolution: requestedResolution },
+      assembly,
+    };
+
+    return NextResponse.json({
+      success: source === 'byteplus' && status === 'success',
+      videos: videos.map((video) => ({
+        ...video,
+        requestId: video.requestId || requestId,
+        elapsedMs: video.elapsedMs ?? elapsedMs,
+      })),
+      source,
+      status,
+      error,
+      requestId,
+      elapsedMs,
+      assembly,
+      generation: { duration: requestedDuration, resolution: requestedResolution },
       metadata,
     });
   } catch {

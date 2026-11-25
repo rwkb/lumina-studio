@@ -1,0 +1,27 @@
+{
+  "id": "FEAT-002",
+  "type": "feat",
+  "description": "Strengthen the BytePlus stage integrations and add an optional, explicitly degradable assembly boundary. Build on FEAT-001 contracts so all provider work returns bounded, inspectable stage results instead of silent success.",
+  "status": "completed",
+  "steps": [
+    "Update the direct BytePlus client to support reference image input, video duration/resolution payload fields, request/task IDs, bounded polling deadlines, transient retry/backoff, and clear failure/timeout metadata without logging secrets.",
+    "Update script/keyframe/video services and routes to use complete product context, selected-keyframe progression, per-unit fallback records, targeted keyframe regeneration, and the shared response metadata.",
+    "Add a server-only assembly helper that uses FFmpeg only when explicitly available/configured, preserves a playable clip when optional tooling is absent, and reports the assembly/TTS limitation instead of failing the wizard.",
+    "Run compile/build verification and record provider schema/model behavior as credential-dependent rather than claiming live verification."
+  ],
+  "acceptance_criteria": [
+    "The Seedance task payload contains the requested duration and resolution and polling has a finite deadline with retry/backoff.",
+    "Every selected keyframe can produce an ordered video record, with individual failures represented as fallback/partial metadata.",
+    "The script prompt includes all requested product fields and SYSTEM_PROMPT, and parsed output is schema-validated before cleaning.",
+    "The response includes assembly status and remains usable when TTS or FFmpeg is not configured.",
+    "No provider-dependent behavior is reported as live-verified without ARK_API_KEY."
+  ],
+  "verification": [
+    "npm run typecheck",
+    "npm run lint",
+    "npm run build",
+    "Run the deterministic demo/fallback route contract exercise and inspect duration/resolution, per-keyframe, polling, and assembly metadata in the returned JSON."
+  ],
+  "blocked_reason": null,
+  "findings": "Completed the Seedance/Seedream integration hardening and optional assembly boundary. The direct BytePlus client now forwards duration, resolution, and Seedream reference images; captures provider request/task IDs; retries transient requests with bounded backoff; and enforces a finite video polling deadline with timeout metadata without logging secrets. Script generation retains SYSTEM_PROMPT and complete product context, validates provider JSON before cleaning, and carries provider metadata. Keyframe generation forwards the uploaded reference image, preserves ordered per-frame results, carries per-unit metadata, and keeps targeted regeneration isolated to one index. Video generation now creates one ordered record per selected keyframe, forwards the requested duration/resolution, and represents individual provider failures as explicit fallback records. Added server-only optional FFmpeg assembly with a playable first-clip fallback and explicit TTS-unavailable metadata; the video route returns generation and assembly telemetry. Deterministic demo route contract passed with duration/resolution, two ordered fallback records, playable assembly fallback, and TTS limitation metadata. Verified with npm run verify:phase2-assets, npm run typecheck, npm run lint, npm run build, and the production demo route contract exercise. Lint retains the pre-existing img and React Hook dependency warnings. Live BytePlus model schema/task behavior, TTS, and configured FFmpeg assembly remain credential/tool dependent and were not claimed as live-verified.",
+}

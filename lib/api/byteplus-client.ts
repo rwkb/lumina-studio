@@ -7,6 +7,61 @@
  * - Seedance: Video generation from images
  */
 
+const TRANSIENT_STATUS_CODES = new Set([408, 425, 429, 500, 502, 503, 504]);
+const MAX_RETRY_ATTEMPTS = 3;
+const RETRY_BACKOFF_MS = 300;
+const DEFAULT_VIDEO_DEADLINE_MS = 90_000;
+
+interface RequestOptions {
+  deadlineMs?: number;
+  startedAt?: number;
+}
+
+export interface BytePlusRequestMetadata {
+  requestId?: string;
+  taskId?: string;
+  elapsedMs: number;
+}
+
+export interface TextGenerationResult extends BytePlusRequestMetadata {
+  text: string;
+}
+
+export interface ImageGenerationResult extends BytePlusRequestMetadata {
+  imageUrl: string;
+}
+
+export interface VideoGenerationResult extends BytePlusRequestMetadata {
+  videoUrl: string;
+}
+
+export class BytePlusClientError extends Error {
+  readonly code: 'provider' | 'timeout' | 'configuration';
+  readonly status?: number;
+  readonly requestId?: string;
+  readonly taskId?: string;
+  readonly elapsedMs: number;
+
+  constructor(
+    message: string,
+    options: {
+      code?: 'provider' | 'timeout' | 'configuration';
+      status?: number;
+      requestId?: string;
+      taskId?: string;
+      elapsedMs?: number;
+    } = {},
+  ) {
+    super(message);
+    this.name = 'BytePlusClientError';
+    this.code = options.code || 'provider';
+    this.status = options.status;
+    this.requestId = options.requestId;
+    this.taskId = options.taskId;
+    this.elapsedMs = options.elapsedMs || 0;
+  }
+}
+
 function getConfig() {
   const API_BASE = process.env.BYTEPLUS_API_BASE || 'https://ark.ap-southeast.bytepluses.com/api/v3';
   const API_KEY = process.env.ARK_API_KEY;
@@ -17,99 +72,204 @@ function getConfig() {
   return { API_BASE, API_KEY, SEED_LLM_MODEL, SEEDREAM_MODEL, SEEDANCE_MODEL };
 }
 
-function apiError(status: number): Error {
-  return new Error(`BytePlus API request failed with status ${status}`);
+function responseRequestId(response: Response, data?: Record<string, any>): string | undefined {
+  const headerId = response.headers.get('x-request-id') || response.headers.get('request-id');
+  const bodyId = data?.request_id || data?.requestId || data?.idempotency_key;
+  return typeof headerId === 'string' ? headerId : typeof bodyId === 'string' ? bodyId : undefined;
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function boundedDeadline(deadlineMs: number | undefined, fallback: number): number {
+  const value = Number.isFinite(deadlineMs) ? Number(deadlineMs) : fallback;
+  return Math.min(Math.max(value, 1_000), 300_000);
+}
+
+async function requestWithRetry(
+  url: string,
+  init: RequestInit,
+  options: RequestOptions = {},
+): Promise<{ response: Response; data: Record<string, any>; requestId?: string }> {
+  const startedAt = options.startedAt || Date.now();
+  const deadlineMs = boundedDeadline(options.deadlineMs, 30_000);
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt < MAX_RETRY_ATTEMPTS; attempt++) {
+    const remainingMs = deadlineMs - (Date.now() - startedAt);
+    if (remainingMs <= 0) {
+      throw new BytePlusClientError('BytePlus request timed out', {
+        code: 'timeout',
+        elapsedMs: Date.now() - startedAt,
+      });
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), remainingMs);
+
+    try {
+      const response = await fetch(url, { ...init, signal: controller.signal });
+      clearTimeout(timeoutId);
+      const requestId = responseRequestId(response);
+
+      if (response.ok) {
+        const data = (await response.json()) as Record<string, any>;
+        return { response, data, requestId: responseRequestId(response, data) || requestId };
+      }
+
+      const error = new BytePlusClientError(`BytePlus API request failed with status ${response.status}`, {
+        status: response.status,
+        requestId,
+        elapsedMs: Date.now() - startedAt,
+      });
+      lastError = error;
+      if (!TRANSIENT_STATUS_CODES.has(response.status) || attempt === MAX_RETRY_ATTEMPTS - 1) {
+        throw error;
+      }
+    } catch (error) {
+      clearTimeout(timeoutId);
+      if (error instanceof BytePlusClientError) {
+        if (error.code === 'timeout') throw error;
+        if (error.status && !TRANSIENT_STATUS_CODES.has(error.status)) throw error;
+      }
+      if (Date.now() - startedAt >= deadlineMs) {
+        throw new BytePlusClientError('BytePlus request timed out', {
+          code: 'timeout',
+          elapsedMs: Date.now() - startedAt,
+        });
+      }
+      lastError = error;
+      if (attempt === MAX_RETRY_ATTEMPTS - 1) break;
+    }
+
+    const remainingAfterAttempt = deadlineMs - (Date.now() - startedAt);
+    if (remainingAfterAttempt <= 0) break;
+    await wait(Math.min(RETRY_BACKOFF_MS * 2 ** attempt, remainingAfterAttempt));
+  }
+
+  if (lastError instanceof BytePlusClientError) throw lastError;
+  throw new BytePlusClientError('BytePlus request failed', { elapsedMs: Date.now() - startedAt });
 }
 
 /** Generate text using Seed LLM or DeepSeek. */
-export async function generateText(
+export async function generateTextWithMetadata(
   prompt: string,
   systemPrompt?: string,
-): Promise<string> {
+): Promise<TextGenerationResult> {
+  const startedAt = Date.now();
   const { API_BASE, API_KEY, SEED_LLM_MODEL } = getConfig();
 
   if (!API_KEY) {
-    throw new Error('BytePlus credentials are not configured');
+    throw new BytePlusClientError('BytePlus credentials are not configured', {
+      code: 'configuration',
+      elapsedMs: 0,
+    });
   }
 
-  const response = await fetch(`${API_BASE}/responses`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${API_KEY}`,
+  const { data, requestId } = await requestWithRetry(
+    `${API_BASE}/responses`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: SEED_LLM_MODEL,
+        stream: false,
+        input: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'input_text',
+                text: systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt,
+              },
+            ],
+          },
+        ],
+      }),
     },
-    body: JSON.stringify({
-      model: SEED_LLM_MODEL,
-      stream: false,
-      input: [
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'input_text',
-              text: systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt,
-            },
-          ],
-        },
-      ],
-    }),
-  });
+    { startedAt },
+  );
 
-  if (!response.ok) {
-    throw apiError(response.status);
-  }
-
-  const data = await response.json();
   const messageOutput = data.output?.find((item: { type?: string }) => item.type === 'message');
   const text = messageOutput?.content?.[0]?.text;
-  if (typeof text === 'string' && text.trim()) {
-    return text;
+  if (typeof text !== 'string' || !text.trim()) {
+    throw new BytePlusClientError('BytePlus returned an unexpected text response', {
+      requestId,
+      elapsedMs: Date.now() - startedAt,
+    });
   }
 
-  throw new Error('BytePlus returned an unexpected text response');
+  return { text, requestId, elapsedMs: Date.now() - startedAt };
+}
+
+export async function generateText(prompt: string, systemPrompt?: string): Promise<string> {
+  return (await generateTextWithMetadata(prompt, systemPrompt)).text;
 }
 
 /** Generate an image using Seedream. */
+export async function generateImageFromPromptWithMetadata(
+  prompt: string,
+  options?: {
+    size?: '2k' | '3k' | '4k';
+    watermark?: boolean;
+    referenceImageUrl?: string;
+  },
+): Promise<ImageGenerationResult> {
+  const startedAt = Date.now();
+  const { API_BASE, API_KEY, SEEDREAM_MODEL } = getConfig();
+
+  if (!API_KEY) {
+    throw new BytePlusClientError('BytePlus credentials are not configured', {
+      code: 'configuration',
+      elapsedMs: 0,
+    });
+  }
+
+  const { data, requestId } = await requestWithRetry(
+    `${API_BASE}/images/generations`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: SEEDREAM_MODEL,
+        prompt,
+        ...(options?.referenceImageUrl ? { image: options.referenceImageUrl } : {}),
+        response_format: 'url',
+        size: options?.size || '2k',
+        stream: false,
+        watermark: options?.watermark ?? false,
+      }),
+    },
+    { startedAt },
+  );
+
+  const imageUrl = data.data?.[0]?.url;
+  if (typeof imageUrl !== 'string' || imageUrl.length < 10) {
+    throw new BytePlusClientError('BytePlus returned no image URL', {
+      requestId,
+      elapsedMs: Date.now() - startedAt,
+    });
+  }
+
+  return { imageUrl, requestId, elapsedMs: Date.now() - startedAt };
+}
+
 export async function generateImageFromPrompt(
   prompt: string,
   options?: {
     size?: '2k' | '3k' | '4k';
     watermark?: boolean;
+    referenceImageUrl?: string;
   },
 ): Promise<string> {
-  const { API_BASE, API_KEY, SEEDREAM_MODEL } = getConfig();
-
-  if (!API_KEY) {
-    throw new Error('BytePlus credentials are not configured');
-  }
-
-  const response = await fetch(`${API_BASE}/images/generations`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${API_KEY}`,
-    },
-    body: JSON.stringify({
-      model: SEEDREAM_MODEL,
-      prompt,
-      response_format: 'url',
-      size: options?.size || '2k',
-      stream: false,
-      watermark: options?.watermark ?? false,
-    }),
-  });
-
-  if (!response.ok) {
-    throw apiError(response.status);
-  }
-
-  const data = await response.json();
-  const imageUrl = data.data?.[0]?.url;
-  if (typeof imageUrl === 'string' && imageUrl.length >= 10) {
-    return imageUrl;
-  }
-
-  throw new Error('BytePlus returned no image URL');
+  return (await generateImageFromPromptWithMetadata(prompt, options)).imageUrl;
 }
 
 /** Generate a video from an image using Seedance. */
@@ -119,75 +279,121 @@ export async function generateVideoFromImage(
     prompt?: string;
     duration?: number;
     resolution?: string;
+    deadlineMs?: number;
   },
-): Promise<string> {
+): Promise<VideoGenerationResult> {
+  const startedAt = Date.now();
   const { API_BASE, API_KEY, SEEDANCE_MODEL } = getConfig();
+  const deadlineMs = boundedDeadline(
+    options?.deadlineMs || Number(process.env.BYTEPLUS_VIDEO_TIMEOUT_MS),
+    DEFAULT_VIDEO_DEADLINE_MS,
+  );
 
   if (!API_KEY) {
-    throw new Error('BytePlus credentials are not configured');
+    throw new BytePlusClientError('BytePlus credentials are not configured', {
+      code: 'configuration',
+      elapsedMs: 0,
+    });
   }
 
-  const createResponse = await fetch(`${API_BASE}/contents/generations/tasks`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${API_KEY}`,
+  const { data, requestId } = await requestWithRetry(
+    `${API_BASE}/contents/generations/tasks`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: SEEDANCE_MODEL,
+        duration: options?.duration,
+        resolution: options?.resolution,
+        content: [
+          {
+            type: 'text',
+            text: options?.prompt || 'Create a beautiful video',
+          },
+          {
+            type: 'image_url',
+            image_url: { url: imageUrl },
+          },
+        ],
+      }),
     },
-    body: JSON.stringify({
-      model: SEEDANCE_MODEL,
-      content: [
-        {
-          type: 'text',
-          text: options?.prompt || 'Create a beautiful video',
-        },
-        {
-          type: 'image_url',
-          image_url: { url: imageUrl },
-        },
-      ],
-    }),
-  });
+    { deadlineMs, startedAt },
+  );
 
-  if (!createResponse.ok) {
-    throw apiError(createResponse.status);
-  }
-
-  const taskData = await createResponse.json();
-  const taskId = taskData.id;
+  const taskId = data.id || data.task_id;
   if (typeof taskId !== 'string' || !taskId) {
-    throw new Error('BytePlus returned no video task ID');
+    throw new BytePlusClientError('BytePlus returned no video task ID', {
+      requestId,
+      elapsedMs: Date.now() - startedAt,
+    });
   }
 
-  return pollVideoTask(taskId);
+  return pollVideoTask(taskId, requestId, startedAt, deadlineMs);
 }
 
-async function pollVideoTask(taskId: string): Promise<string> {
+async function pollVideoTask(
+  taskId: string,
+  requestId: string | undefined,
+  startedAt: number,
+  deadlineMs: number,
+): Promise<VideoGenerationResult> {
   const { API_BASE, API_KEY } = getConfig();
-  const maxAttempts = 120;
-  let attempts = 0;
+  let pollDelayMs = 1_000;
+  let lastRequestId = requestId;
 
-  while (attempts < maxAttempts) {
-    const response = await fetch(`${API_BASE}/contents/generations/tasks/${taskId}`, {
-      headers: { Authorization: `Bearer ${API_KEY}` },
-    });
+  while (Date.now() - startedAt < deadlineMs) {
+    try {
+      const result = await requestWithRetry(
+        `${API_BASE}/contents/generations/tasks/${encodeURIComponent(taskId)}`,
+        { headers: { Authorization: `Bearer ${API_KEY}` } },
+        { deadlineMs, startedAt },
+      );
+      lastRequestId = result.requestId || lastRequestId;
+      const data = result.data;
+      const videoUrl = data.output?.url || data.output?.video_url || data.content?.video_url;
 
-    if (!response.ok) {
-      throw apiError(response.status);
+      if ((data.status === 'completed' || data.status === 'succeeded') && typeof videoUrl === 'string') {
+        return {
+          videoUrl,
+          taskId,
+          requestId: lastRequestId,
+          elapsedMs: Date.now() - startedAt,
+        };
+      }
+      if (data.status === 'failed' || data.status === 'cancelled' || data.status === 'canceled') {
+        throw new BytePlusClientError('BytePlus video task failed', {
+          requestId: lastRequestId,
+          taskId,
+          elapsedMs: Date.now() - startedAt,
+        });
+      }
+    } catch (error) {
+      if (error instanceof BytePlusClientError && error.code === 'timeout') throw error;
+      if (error instanceof BytePlusClientError && error.status && !TRANSIENT_STATUS_CODES.has(error.status)) {
+        throw new BytePlusClientError('BytePlus video task polling failed', {
+          status: error.status,
+          requestId: error.requestId || lastRequestId,
+          taskId,
+          elapsedMs: Date.now() - startedAt,
+        });
+      }
     }
 
-    const data = await response.json();
-    if (data.status === 'completed' && typeof data.output?.url === 'string') {
-      return data.output.url;
-    }
-    if (data.status === 'failed') {
-      throw new Error('BytePlus video task failed');
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 5000));
-    attempts++;
+    const remainingMs = deadlineMs - (Date.now() - startedAt);
+    if (remainingMs <= 0) break;
+    await wait(Math.min(pollDelayMs, remainingMs));
+    pollDelayMs = Math.min(Math.round(pollDelayMs * 1.5), 5_000);
   }
 
-  throw new Error('BytePlus video task timed out');
+  throw new BytePlusClientError('BytePlus video task timed out', {
+    code: 'timeout',
+    requestId: lastRequestId,
+    taskId,
+    elapsedMs: Date.now() - startedAt,
+  });
 }
 
 /** Test API connectivity for server-side diagnostics only. */

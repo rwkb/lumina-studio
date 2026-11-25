@@ -1,11 +1,39 @@
 /** Video generation through BytePlus Seedance with explicit fallback metadata. */
 
-import { generateVideoFromImage } from '@/lib/api/byteplus-client';
+import { BytePlusClientError, generateVideoFromImage } from '@/lib/api/byteplus-client';
 import type { GeneratedVideo, Keyframe, ProductDraft, VideoScript } from '../types';
 import { FALLBACK_VIDEO_URL } from '../fallback-data';
 
-function publicError(): string {
+interface VideoGenerationOptions {
+  demoMode?: boolean;
+  duration?: number;
+  resolution?: string;
+}
+
+function durationInSeconds(duration: ProductDraft['duration']): number {
+  const seconds = Number.parseInt(duration, 10);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : 30;
+}
+
+function publicError(error: unknown): string {
+  if (error instanceof BytePlusClientError && error.code === 'timeout') {
+    return 'Video provider timed out before the task completed';
+  }
+  if (error instanceof BytePlusClientError && error.code === 'configuration') {
+    return 'Video provider credentials are not configured';
+  }
   return 'Video provider unavailable';
+}
+
+function errorMetadata(error: unknown): { requestId?: string; taskId?: string; elapsedMs?: number } {
+  if (error instanceof BytePlusClientError) {
+    return {
+      ...(error.requestId ? { requestId: error.requestId } : {}),
+      ...(error.taskId ? { taskId: error.taskId } : {}),
+      elapsedMs: error.elapsedMs,
+    };
+  }
+  return {};
 }
 
 function fallbackVideo(
@@ -13,12 +41,14 @@ function fallbackVideo(
   product: ProductDraft,
   script: VideoScript,
   error?: string,
+  metadata?: { requestId?: string; taskId?: string; elapsedMs?: number },
+  index = 0,
 ): GeneratedVideo {
   return {
-    id: `video-${Date.now()}`,
+    id: `video-${Date.now()}-${index}`,
     videoUrl: FALLBACK_VIDEO_URL,
     posterUrl: keyframe.imageUrl,
-    title: product.name,
+    title: `${product.name} | ${keyframe.label}`,
     platform: product.platform,
     caption: script.caption,
     hashtags: script.hashtags,
@@ -26,44 +56,76 @@ function fallbackVideo(
     source: 'fallback',
     status: 'fallback',
     ...(error ? { error } : {}),
+    ...(metadata?.requestId ? { requestId: metadata.requestId } : {}),
+    ...(metadata?.taskId ? { taskId: metadata.taskId } : {}),
+    ...(metadata?.elapsedMs !== undefined ? { elapsedMs: metadata.elapsedMs } : {}),
   };
 }
 
-/** Generate a video from the selected keyframes. */
+/** Generate an ordered video record for every selected keyframe. */
 export async function generateVideos(
   keyframes: Keyframe[],
   product: ProductDraft,
   script: VideoScript,
-  options?: { demoMode?: boolean },
+  options?: VideoGenerationOptions,
 ): Promise<GeneratedVideo[]> {
   if (keyframes.length === 0) throw new Error('No keyframes provided');
 
-  const primaryKeyframe = keyframes[0];
   const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !process.env.ARK_API_KEY;
-  if (demoMode) return [fallbackVideo(primaryKeyframe, product, script, 'Demo/fallback mode enabled')];
+  const duration = options?.duration || durationInSeconds(product.duration);
+  const resolution = options?.resolution || '9:16_720p';
+  const videos: GeneratedVideo[] = [];
 
-  try {
-    const videoUrl = await generateVideoFromImage(primaryKeyframe.imageUrl, {
-      prompt: script.seedancePrompt || `Create an engaging ${product.platform} video for ${product.name}. ${script.body}`,
-      duration: 10,
-      resolution: '9:16_720p',
-    });
+  for (let index = 0; index < keyframes.length; index++) {
+    const keyframe = keyframes[index];
+    const startedAt = Date.now();
+    if (demoMode) {
+      videos.push(
+        fallbackVideo(keyframe, product, script, 'Demo/fallback mode enabled', {
+          elapsedMs: Date.now() - startedAt,
+        }, index),
+      );
+      continue;
+    }
 
-    return [{
-      id: `video-${Date.now()}`,
-      videoUrl,
-      posterUrl: primaryKeyframe.imageUrl,
-      title: product.name,
-      platform: product.platform,
-      caption: script.caption,
-      hashtags: script.hashtags,
-      createdAt: new Date().toISOString(),
-      source: 'byteplus',
-      status: 'success',
-    }];
-  } catch {
-    return [fallbackVideo(primaryKeyframe, product, script, publicError())];
+    try {
+      const generated = await generateVideoFromImage(keyframe.imageUrl, {
+        prompt:
+          script.seedancePrompt ||
+          `Create an engaging ${product.platform} video for ${product.name}. ${script.body}`,
+        duration,
+        resolution,
+      });
+      videos.push({
+        id: `video-${Date.now()}-${index}`,
+        videoUrl: generated.videoUrl,
+        posterUrl: keyframe.imageUrl,
+        title: `${product.name} | ${keyframe.label}`,
+        platform: product.platform,
+        caption: script.caption,
+        hashtags: script.hashtags,
+        createdAt: new Date().toISOString(),
+        source: 'byteplus',
+        status: 'success',
+        ...(generated.requestId ? { requestId: generated.requestId } : {}),
+        taskId: generated.taskId,
+        elapsedMs: generated.elapsedMs,
+      });
+    } catch (error) {
+      videos.push(
+        fallbackVideo(
+          keyframe,
+          product,
+          script,
+          publicError(error),
+          { ...errorMetadata(error), elapsedMs: errorMetadata(error).elapsedMs || Date.now() - startedAt },
+          index,
+        ),
+      );
+    }
   }
+
+  return videos;
 }
 
 export async function regenerateVideo(
@@ -71,31 +133,45 @@ export async function regenerateVideo(
   product: ProductDraft,
   script: VideoScript,
   variant = 0,
+  options?: Omit<VideoGenerationOptions, 'demoMode'> & { demoMode?: boolean },
 ): Promise<GeneratedVideo> {
-  const demoMode = process.env.DEMO_MODE === 'true' || !process.env.ARK_API_KEY;
-  if (demoMode) return fallbackVideo(keyframe, product, script, 'Demo/fallback mode enabled');
+  const startedAt = Date.now();
+  const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !process.env.ARK_API_KEY;
+  const duration = options?.duration || durationInSeconds(product.duration);
+  const resolution = options?.resolution || '9:16_720p';
+  if (demoMode) {
+    return fallbackVideo(keyframe, product, script, 'Demo/fallback mode enabled', {
+      elapsedMs: Date.now() - startedAt,
+    });
+  }
 
   try {
-    const videoUrl = await generateVideoFromImage(keyframe.imageUrl, {
+    const generated = await generateVideoFromImage(keyframe.imageUrl, {
       prompt: `${script.seedancePrompt} (variant ${variant + 1})`,
-      duration: 10,
-      resolution: '9:16_720p',
+      duration,
+      resolution,
     });
 
     return {
       id: `video-${Date.now()}`,
-      videoUrl,
+      videoUrl: generated.videoUrl,
       posterUrl: keyframe.imageUrl,
-      title: product.name,
+      title: `${product.name} | ${keyframe.label}`,
       platform: product.platform,
       caption: script.caption,
       hashtags: script.hashtags,
       createdAt: new Date().toISOString(),
       source: 'byteplus',
       status: 'success',
+      ...(generated.requestId ? { requestId: generated.requestId } : {}),
+      taskId: generated.taskId,
+      elapsedMs: generated.elapsedMs,
     };
-  } catch {
-    return fallbackVideo(keyframe, product, script, publicError());
+  } catch (error) {
+    return fallbackVideo(keyframe, product, script, publicError(error), {
+      ...errorMetadata(error),
+      elapsedMs: errorMetadata(error).elapsedMs || Date.now() - startedAt,
+    });
   }
 }
 

@@ -1,6 +1,6 @@
 /** Script generation through BytePlus Seed LLM with an explicit local fallback. */
 
-import { generateText } from '@/lib/api/byteplus-client';
+import { BytePlusClientError, generateTextWithMetadata } from '@/lib/api/byteplus-client';
 import type { ProductDraft, VideoScript } from '../types';
 import { FALLBACK_SCRIPT } from '../fallback-data';
 
@@ -75,11 +75,35 @@ function isValidScript(value: unknown): value is RawScript {
   return SCRIPT_FIELDS.every((field) => typeof (value as Record<string, unknown>)[field] === 'string');
 }
 
-function fallbackScript(error?: string): VideoScript {
-  return { ...FALLBACK_SCRIPT, ...(error ? { error } : {}) };
+function fallbackScript(
+  error?: string,
+  metadata?: { requestId?: string; elapsedMs?: number },
+): VideoScript {
+  return {
+    ...FALLBACK_SCRIPT,
+    ...(error ? { error } : {}),
+    ...(metadata?.requestId ? { requestId: metadata.requestId } : {}),
+    ...(metadata?.elapsedMs !== undefined ? { elapsedMs: metadata.elapsedMs } : {}),
+  };
+}
+
+function errorMetadata(error: unknown): { requestId?: string; elapsedMs?: number } {
+  if (error instanceof BytePlusClientError) {
+    return {
+      ...(error.requestId ? { requestId: error.requestId } : {}),
+      elapsedMs: error.elapsedMs,
+    };
+  }
+  return {};
 }
 
 function publicError(error: unknown): string {
+  if (error instanceof BytePlusClientError && error.code === 'timeout') {
+    return 'Script provider timed out';
+  }
+  if (error instanceof BytePlusClientError && error.code === 'configuration') {
+    return 'Script provider credentials are not configured';
+  }
   if (error instanceof Error && error.message.includes('invalid JSON')) {
     return 'Provider returned invalid script JSON';
   }
@@ -110,8 +134,11 @@ export async function generateScript(
   if (demoMode) return fallbackScript('Demo/fallback mode enabled');
 
   try {
-    const parsed = parseJsonResponse(await generateText(buildPrompt(product, variant), SYSTEM_PROMPT));
-    if (!isValidScript(parsed)) return fallbackScript('Provider returned an incomplete script');
+    const generated = await generateTextWithMetadata(buildPrompt(product, variant), SYSTEM_PROMPT);
+    const parsed = parseJsonResponse(generated.text);
+    if (!isValidScript(parsed)) {
+      return fallbackScript('Provider returned an incomplete script', generated);
+    }
 
     return {
       hook: cleanText(parsed.hook, 'hook', product.duration, product.language),
@@ -123,9 +150,11 @@ export async function generateScript(
       hashtags: parsed.hashtags.trim(),
       source: 'byteplus',
       status: 'success',
+      ...(generated.requestId ? { requestId: generated.requestId } : {}),
+      elapsedMs: generated.elapsedMs,
     };
   } catch (error) {
-    return fallbackScript(publicError(error));
+    return fallbackScript(publicError(error), errorMetadata(error));
   }
 }
 

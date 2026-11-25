@@ -7,7 +7,7 @@ import {
 } from '@/lib/wizard/api/keyframe-generation';
 import { KEYFRAME_LABELS, type ProductDraft, type VideoScript } from '@/lib/wizard/types';
 
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
       source: result.source,
       status: result.status,
       error: result.error,
-      requestId,
+      requestId: result.requestId || requestId,
       elapsedMs,
     };
 
