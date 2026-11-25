@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "verify:phase2-assets": "node scripts/verify-phase2-assets.js"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",

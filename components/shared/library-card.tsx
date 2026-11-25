@@ -26,10 +26,10 @@ export function LibraryCard({ item }: { item: LibraryItem }) {
           src={item.thumbnailUrl}
           alt={item.title}
           onError={(e) => {
-            // Fallback system: Use default placeholder on image load failure
-            if (e.currentTarget.src !== FALLBACK_LIBRARY_THUMBNAIL) {
-              e.currentTarget.src = FALLBACK_LIBRARY_THUMBNAIL;
-            }
+            // Apply the local fallback at most once to prevent fallback loops.
+            if (e.currentTarget.dataset.fallbackApplied === 'true') return;
+            e.currentTarget.dataset.fallbackApplied = 'true';
+            e.currentTarget.src = FALLBACK_LIBRARY_THUMBNAIL;
           }}
           className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
         />

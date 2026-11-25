@@ -8,6 +8,8 @@ import type {
   ProductDraft,
   VideoScript,
   WizardStep,
+  StageTelemetry,
+  WizardTelemetry,
 } from './types';
 
 // State version for migration handling
@@ -39,6 +41,8 @@ interface WizardState {
   keyframes: Keyframe[];
   selectedKeyframeIds: string[];
   generatedVideos: GeneratedVideo[];
+  demoMode: boolean;
+  telemetry: WizardTelemetry;
   goToStep: (step: WizardStep) => void;
   updateProduct: (patch: Partial<ProductDraft>) => void;
   setScript: (script: VideoScript | null) => void;
@@ -47,6 +51,8 @@ interface WizardState {
   replaceKeyframeImage: (id: string, imageUrl: string) => void;
   toggleKeyframe: (id: string) => void;
   setGeneratedVideos: (videos: GeneratedVideo[]) => void;
+  setDemoMode: (enabled: boolean) => void;
+  setStageTelemetry: (stage: keyof WizardTelemetry, telemetry: StageTelemetry) => void;
   resetWizard: () => void;
 }
 
@@ -108,6 +114,8 @@ export const useWizardStore = create<WizardState>()(
       keyframes: [],
       selectedKeyframeIds: [],
       generatedVideos: [],
+      demoMode: false,
+      telemetry: {},
       goToStep: (step) => set({ currentStep: step }),
       updateProduct: (patch) =>
         set((state) => ({ product: { ...state.product, ...patch } })),
@@ -131,6 +139,9 @@ export const useWizardStore = create<WizardState>()(
             : [...state.selectedKeyframeIds, id],
         })),
       setGeneratedVideos: (generatedVideos) => set({ generatedVideos }),
+      setDemoMode: (demoMode) => set({ demoMode }),
+      setStageTelemetry: (stage, telemetry) =>
+        set((state) => ({ telemetry: { ...state.telemetry, [stage]: telemetry } })),
       resetWizard: () =>
         set({
           version: STATE_VERSION,
@@ -140,6 +151,8 @@ export const useWizardStore = create<WizardState>()(
           keyframes: [],
           selectedKeyframeIds: [],
           generatedVideos: [],
+          demoMode: false,
+          telemetry: {},
         }),
     }),
     {
@@ -153,6 +166,8 @@ export const useWizardStore = create<WizardState>()(
         keyframes: state.keyframes,
         selectedKeyframeIds: state.selectedKeyframeIds,
         generatedVideos: state.generatedVideos,
+        demoMode: state.demoMode,
+        telemetry: state.telemetry,
       }),
       onRehydrateStorage: () => (state, error) => {
         // Handle hydration errors gracefully

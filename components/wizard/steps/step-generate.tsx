@@ -33,20 +33,19 @@ function VideoPlayerCard({ video, index }: VideoPlayerCardProps) {
           controls
           playsInline
           onError={(e) => {
-            // Fallback system: Use default video on load failure
-            const currentSrc = e.currentTarget.src;
-            if (currentSrc !== FALLBACK_VIDEO_URL) {
-              e.currentTarget.src = FALLBACK_VIDEO_URL;
-            }
+            // Apply the local fallback at most once to prevent fallback loops.
+            if (e.currentTarget.dataset.fallbackApplied === 'true') return;
+            e.currentTarget.dataset.fallbackApplied = 'true';
+            e.currentTarget.src = FALLBACK_VIDEO_URL;
           }}
           onLoadedMetadata={(e) => {
             // Handle poster image fallback if video loads but poster fails
             const videoEl = e.currentTarget;
             if (!videoEl.poster && videoEl.videoWidth === 0) {
               // Video might be broken, apply fallback
-              if (videoEl.src !== FALLBACK_VIDEO_URL) {
-                videoEl.src = FALLBACK_VIDEO_URL;
-              }
+              if (videoEl.dataset.fallbackApplied === 'true') return;
+              videoEl.dataset.fallbackApplied = 'true';
+              videoEl.src = FALLBACK_VIDEO_URL;
             }
           }}
           className="h-full w-full object-cover"

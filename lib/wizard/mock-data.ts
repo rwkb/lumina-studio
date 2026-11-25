@@ -7,6 +7,7 @@ import type {
   VideoScript,
 } from './types';
 import { KEYFRAME_LABELS } from './types';
+import { FALLBACK_KEYFRAMES, FALLBACK_VIDEO_URL } from './fallback-data';
 
 const img = (id: string) =>
   `https://images.pexels.com/photos/${id}/pexels-photo-${id}.jpeg?auto=compress&cs=tinysrgb&h=650&w=940`;
@@ -14,20 +15,10 @@ const img = (id: string) =>
 export const HERO_IMAGE = img('4041231');
 export const HERO_POSTER = img('2949157');
 
-// Placeholder clip used for every mock render until Seedance is connected.
-export const SAMPLE_VIDEO_URL =
-  'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4';
+// Local clip used for deterministic demo/fallback renders.
+export const SAMPLE_VIDEO_URL = FALLBACK_VIDEO_URL;
 
-export const KEYFRAME_POOL: string[] = [
-  HERO_POSTER,
-  img('13232449'),
-  img('27357173'),
-  img('8100774'),
-  img('9775170'),
-  img('3762405'),
-  img('38169306'),
-  img('6682948'),
-];
+export const KEYFRAME_POOL: string[] = FALLBACK_KEYFRAMES.map((frame) => frame.imageUrl);
 
 const HOOKS = [
   (name: string) =>
@@ -71,6 +62,8 @@ export function buildMockScript(
     seedancePrompt: `Vertical 9:16 beauty video, ${product.style.toLowerCase()} style. Soft natural light on a warm neutral set. Macro close-up of ${name} with glossy texture, slow push-in, subtle rack focus to a model's glowing skin, gentle hand-held movement, shallow depth of field, elegant pacing with a clean final product hero frame. No text overlays, no on-screen logos.`,
     caption: `Your new favorite glow ritual is here. ${name} brings a soft, luminous finish to every routine.`,
     hashtags: '#skincare #beautytok #glowup #newarrival #selfcare #luxurybeauty',
+    source: 'fallback',
+    status: 'fallback',
   };
 }
 
@@ -80,9 +73,16 @@ export function buildMockKeyframes(
 ): Keyframe[] {
   // TODO: BACKEND - Replace with Seedream (BytePlus) keyframe image generation.
   return KEYFRAME_LABELS.map((label, index) => {
+    const fallbackFrame = FALLBACK_KEYFRAMES[index];
     const poolUrl = KEYFRAME_POOL[(offset + index) % KEYFRAME_POOL.length];
     const imageUrl = index === 0 && productImageUrl ? productImageUrl : poolUrl;
-    return { id: `kf-${label.replace(/\s+/g, '-').toLowerCase()}`, label, imageUrl };
+    return {
+      id: `kf-${label.replace(/\s+/g, '-').toLowerCase()}`,
+      label,
+      imageUrl: imageUrl || fallbackFrame.imageUrl,
+      source: 'fallback',
+      status: 'fallback',
+    };
   });
 }
 
@@ -112,6 +112,8 @@ export function buildMockVideos(
       caption: script.caption,
       hashtags: script.hashtags,
       createdAt: now,
+      source: 'fallback',
+      status: 'fallback',
     },
     {
       id: `video-${Date.now()}-b`,
@@ -122,6 +124,8 @@ export function buildMockVideos(
       caption: script.caption,
       hashtags: script.hashtags,
       createdAt: now,
+      source: 'fallback',
+      status: 'fallback',
     },
   ];
 }

@@ -97,11 +97,10 @@ export function StepResult({ onNavigate }: StepResultProps) {
                   controls
                   playsInline
                   onError={(e) => {
-                    // Fallback system: Use default video on load failure
-                    const currentSrc = e.currentTarget.src;
-                    if (currentSrc !== FALLBACK_VIDEO_URL) {
-                      e.currentTarget.src = FALLBACK_VIDEO_URL;
-                    }
+                    // Apply the local fallback at most once to prevent fallback loops.
+                    if (e.currentTarget.dataset.fallbackApplied === 'true') return;
+                    e.currentTarget.dataset.fallbackApplied = 'true';
+                    e.currentTarget.src = FALLBACK_VIDEO_URL;
                   }}
                   className="h-full w-full object-cover"
                 />

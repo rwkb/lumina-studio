@@ -1,4 +1,4 @@
-import { VideoScript, Keyframe } from './types';
+import type { VideoScript, Keyframe } from './types';
 
 // Hardcoded fallback script (no external dependencies)
 export const FALLBACK_SCRIPT: VideoScript = {
@@ -9,14 +9,16 @@ export const FALLBACK_SCRIPT: VideoScript = {
   seedancePrompt: "Vertical 9:16 beauty video, soft natural light, elegant pacing, premium cosmetics aesthetic.",
   caption: "Your new favorite glow ritual is here ✨",
   hashtags: "#skincare #beauty #glowup #beautytok",
+  source: 'fallback',
+  status: 'fallback',
 };
 
-// Local fallback keyframes (will be stored in public/)
+// Local fallback keyframes (stored in public/)
 export const FALLBACK_KEYFRAMES: Keyframe[] = [
-  { id: 'kf-hero-fallback', label: 'Hero Close-up', imageUrl: '/fallbacks/keyframes/hero.jpg' },
-  { id: 'kf-lifestyle-fallback', label: 'Lifestyle', imageUrl: '/fallbacks/keyframes/lifestyle.jpg' },
-  { id: 'kf-dynamic-fallback', label: 'Dynamic Shot', imageUrl: '/fallbacks/keyframes/dynamic.jpg' },
-  { id: 'kf-end-fallback', label: 'End Frame', imageUrl: '/fallbacks/keyframes/end.jpg' },
+  { id: 'kf-hero-fallback', label: 'Hero Close-up', imageUrl: '/fallbacks/keyframes/hero.jpg', source: 'fallback', status: 'fallback' },
+  { id: 'kf-lifestyle-fallback', label: 'Lifestyle', imageUrl: '/fallbacks/keyframes/lifestyle.jpg', source: 'fallback', status: 'fallback' },
+  { id: 'kf-dynamic-fallback', label: 'Dynamic Shot', imageUrl: '/fallbacks/keyframes/dynamic.jpg', source: 'fallback', status: 'fallback' },
+  { id: 'kf-end-fallback', label: 'End Frame', imageUrl: '/fallbacks/keyframes/end.jpg', source: 'fallback', status: 'fallback' },
 ];
 
 export const FALLBACK_VIDEO_URL = '/fallbacks/sample-video.mp4';

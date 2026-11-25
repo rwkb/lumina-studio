@@ -1,0 +1,28 @@
+{
+  "id": "FEAT-001",
+  "type": "fix",
+  "description": "Make fallback media playable and make script/keyframe/video route results explicitly identify BytePlus versus fallback/demo output while removing public diagnostics. This is the foundation for later provider and UI work and leaves existing persisted wizard fields compatible.",
+  "status": "completed",
+  "steps": [
+    "Add shared optional source/status/error/request/task/elapsed metadata types and telemetry/demo-mode state without renaming existing Zustand-persisted fields.",
+    "Replace the zero-byte MP4 and 1x1 JPEGs with valid local media, update critical mock builders to use those assets, and make every image/video fallback handler one-shot.",
+    "Harden script parsing/schema validation and route response metadata, preserve explicit fallback behavior, and remove secret/raw diagnostic logging.",
+    "Implement keyframe reference context and a targeted regenerateIndex response, while preserving the initial four-frame route contract.",
+    "Delete the public debug-env and test-byteplus route handlers and add the deterministic fallback asset verification script/command."
+  ],
+  "acceptance_criteria": [
+    "All new script, keyframe, and video responses carry source byteplus or fallback plus status/error metadata, and demo mode bypasses provider calls.",
+    "The local MP4 is decodable and all local JPEG fallbacks are usable non-1x1 images.",
+    "A targeted keyframe request regenerates only the requested index and returns its replacement metadata.",
+    "No public route exposes API key prefixes, raw provider response bodies, or stack traces.",
+    "Existing ProductDraft, VideoScript, Keyframe, GeneratedVideo field names and lumina-studio-wizard persistence remain compatible."
+  ],
+  "verification": [
+    "npm run verify:phase2-assets",
+    "npm run typecheck",
+    "npm run lint",
+    "npm run build"
+  ],
+  "blocked_reason": null,
+  "findings": "Completed the fallback/source-transparency foundation. Added optional source/status/error/request/task/elapsed metadata types, persisted demoMode and stage telemetry fields without changing existing ProductDraft/VideoScript/Keyframe/GeneratedVideo field names or the lumina-studio-wizard key. Replaced all five placeholder JPEGs and the zero-byte MP4 with usable local media, switched critical mock builders to local fallback assets, and made image/video fallback handlers one-shot. Script generation now uses SYSTEM_PROMPT, complete product context, bounded JSON parsing/schema validation, explicit fallback metadata, and provider-safe errors. Keyframes now include uploaded image reference context and regenerateIndex targets only one frame while retaining the initial four-frame contract. Video/script/keyframe routes return explicit source/status/error/request/elapsed metadata, demo/fallback mode bypasses provider calls, and public debug-env/test-byteplus routes were removed. Added scripts/verify-phase2-assets.js and npm run verify:phase2-assets. Verified with npm run verify:phase2-assets, npm run typecheck, npm run lint, and npm run build. Lint passes with the pre-existing img and React Hook dependency warnings. Live BytePlus/TTS/FFmpeg behavior remains credential/tool dependent and was not claimed."
+}

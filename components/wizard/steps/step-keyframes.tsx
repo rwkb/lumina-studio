@@ -43,9 +43,11 @@ function KeyframeCard({
           src={keyframe.imageUrl}
           alt={keyframe.label}
           onError={(e) => {
-            // Fallback system: Use predefined fallback keyframe image on load failure
-            const fallback = FALLBACK_KEYFRAMES.find(f => f.label === keyframe.label);
-            if (fallback && e.currentTarget.src !== fallback.imageUrl) {
+            // Apply a local fallback at most once so a broken fallback cannot loop.
+            if (e.currentTarget.dataset.fallbackApplied === 'true') return;
+            const fallback = FALLBACK_KEYFRAMES.find((f) => f.label === keyframe.label);
+            if (fallback) {
+              e.currentTarget.dataset.fallbackApplied = 'true';
               e.currentTarget.src = fallback.imageUrl;
             }
           }}
@@ -273,10 +275,11 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
 
       const data = await response.json();
       
-      // Replace just this keyframe's image
-      if (data.keyframes && data.keyframes[index]) {
-        replaceKeyframeImage(id, data.keyframes[index].imageUrl);
-      }
+          if (data.keyframe) {
+            replaceKeyframeImage(id, data.keyframe.imageUrl);
+          } else if (data.keyframes?.[0]) {
+            replaceKeyframeImage(id, data.keyframes[0].imageUrl);
+          }
     } catch (error) {
       console.error('Keyframe regeneration error:', error);
       // Fallback to alternate mock image

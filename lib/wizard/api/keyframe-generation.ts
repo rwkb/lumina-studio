@@ -1,217 +1,167 @@
-/**
- * Keyframe Generation API
- * 
- * Generates keyframe images using BytePlus Seedream
- */
+/** Keyframe generation through BytePlus Seedream with explicit fallback metadata. */
 
 import { generateImageFromPrompt } from '@/lib/api/byteplus-client';
-import type { Keyframe, ProductDraft, VideoScript } from '../types';
 import { FALLBACK_KEYFRAMES } from '../fallback-data';
+import { KEYFRAME_LABELS, type Keyframe, type ProductDraft, type VideoScript } from '../types';
+import type { GenerationSource, GenerationStatus } from '../types';
 
-const KEYFRAME_LABELS = [
-  'Hero Close-up',
-  'Lifestyle',
-  'Dynamic Shot',
-  'End Frame',
-] as const;
-
-/**
- * Result of keyframe generation with metadata
- */
 export interface KeyframeGenerationResult {
   keyframes: Keyframe[];
   successCount: number;
   fallbackCount: number;
   errorDetails: string[];
+  source: GenerationSource;
+  status: GenerationStatus;
+  error?: string;
+  elapsedMs?: number;
 }
 
-/**
- * Generate 4 keyframe images for the video
- * Note: Generates sequentially to avoid Netlify function timeout
- */
-export async function generateKeyframes(
-  product: ProductDraft,
-  script: VideoScript
-): Promise<KeyframeGenerationResult> {
-  const keyframes: Keyframe[] = [];
-  const timestamp = Date.now();
-  const errorDetails: string[] = [];
-  let successCount = 0;
-  let fallbackCount = 0;
+function publicError(error: unknown): string {
+  return error instanceof Error && error.message.includes('invalid')
+    ? 'Provider returned an invalid image response'
+    : 'Keyframe provider unavailable';
+}
 
-  console.log('[Keyframe Generation] Starting sequential image generation...', {
-    product: product.name,
-    platform: product.platform,
-    style: product.style,
-    startTime: new Date().toISOString()
-  });
-  
-  // Generate images sequentially to avoid timeout
-  for (let index = 0; index < KEYFRAME_LABELS.length; index++) {
-    const label = KEYFRAME_LABELS[index];
-    console.log(`[Keyframe Generation] Generating keyframe ${index + 1}/4: "${label}"`);
-    
-    try {
-      const prompt = buildKeyframePrompt(product, script, label, index);
-      console.log(`[Keyframe Generation] Prompt built for "${label}"`, {
-        promptLength: prompt.length,
-        promptPreview: prompt.substring(0, 80) + '...'
-      });
-      
-      // Use 2k for BytePlus IGA (1k not supported, IGA only accepts 2k, 3k, 4k)
-      const imageUrl = await generateImageFromPrompt(prompt, { size: '2k' });
-      
-      // Validate the returned URL
-      if (!imageUrl || imageUrl.length < 10) {
-        throw new Error(`Invalid image URL returned: ${imageUrl}`);
-      }
-      
-      keyframes.push({
-        id: `kf-${timestamp}-${index}`,
-        label,
-        imageUrl,
-      });
-      
-      successCount++;
-      console.log(`[Keyframe Generation] ✓ "${label}" generated successfully`, {
-        urlLength: imageUrl.length,
-        urlPreview: imageUrl.substring(0, 60) + '...'
-      });
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      const fallbackUrl = FALLBACK_KEYFRAMES[index]?.imageUrl || '';
-      
-      console.warn(`[Keyframe Generation] ✗ "${label}" failed, using fallback`, {
-        error: errorMessage,
-        errorType: error instanceof Error ? error.constructor.name : typeof error,
-        fallbackUrlLength: fallbackUrl.length,
-        isFallbackTransparent: fallbackUrl.includes('data:image') && fallbackUrl.length < 200
-      });
-      
-      errorDetails.push(`[${label}] ${errorMessage}`);
-      fallbackCount++;
-      
-      // Use fallback for this specific keyframe
-      keyframes.push({
-        id: `kf-${timestamp}-${index}`,
-        label,
-        imageUrl: fallbackUrl,
-      });
-    }
-  }
+function fallbackFrame(index: number, error?: string): Keyframe {
+  const frame = FALLBACK_KEYFRAMES[index];
+  return {
+    ...frame,
+    id: `kf-${Date.now()}-${index}`,
+    ...(error ? { error } : {}),
+  };
+}
 
-  // Final summary with metadata
-  console.log(`[Keyframe Generation] ========== GENERATION SUMMARY ==========`);
-  console.log(`[Keyframe Generation] Total: 4 keyframes`);
-  console.log(`[Keyframe Generation] Success: ${successCount} from BytePlus API`);
-  console.log(`[Keyframe Generation] Fallback: ${fallbackCount} (invisible 1x1 pixels)`);
-  console.log(`[Keyframe Generation] Error details:`, errorDetails);
-  console.log(`[Keyframe Generation] =========================================`);
-  
+function resultMetadata(
+  keyframes: Keyframe[],
+  successCount: number,
+  errorDetails: string[],
+  startedAt: number,
+): KeyframeGenerationResult {
+  const fallbackCount = keyframes.length - successCount;
+  const status: GenerationStatus =
+    successCount === keyframes.length
+      ? 'success'
+      : successCount > 0
+        ? 'partial'
+        : 'fallback';
   return {
     keyframes,
     successCount,
     fallbackCount,
-    errorDetails
+    errorDetails,
+    source: successCount === keyframes.length ? 'byteplus' : 'fallback',
+    status,
+    ...(errorDetails[0] ? { error: errorDetails[0] } : {}),
+    elapsedMs: Date.now() - startedAt,
   };
 }
 
-/**
- * Regenerate a single keyframe
- */
+/** Generate the initial four keyframes sequentially. */
+export async function generateKeyframes(
+  product: ProductDraft,
+  script: VideoScript,
+  options?: { demoMode?: boolean },
+): Promise<KeyframeGenerationResult> {
+  const startedAt = Date.now();
+  const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !process.env.ARK_API_KEY;
+  if (demoMode) {
+    return resultMetadata(
+      FALLBACK_KEYFRAMES.map((frame, index) => fallbackFrame(index, 'Demo/fallback mode enabled')),
+      0,
+      ['Demo/fallback mode enabled'],
+      startedAt,
+    );
+  }
+
+  const keyframes: Keyframe[] = [];
+  const errorDetails: string[] = [];
+  let successCount = 0;
+
+  for (let index = 0; index < KEYFRAME_LABELS.length; index++) {
+    const label = KEYFRAME_LABELS[index];
+    try {
+      const imageUrl = await generateImageFromPrompt(
+        buildKeyframePrompt(product, script, label),
+        { size: '2k' },
+      );
+      keyframes.push({
+        id: `kf-${startedAt}-${index}`,
+        label,
+        imageUrl,
+        source: 'byteplus',
+        status: 'success',
+      });
+      successCount++;
+    } catch (error) {
+      const message = publicError(error);
+      errorDetails.push(`[${label}] ${message}`);
+      keyframes.push(fallbackFrame(index, message));
+    }
+  }
+
+  return resultMetadata(keyframes, successCount, errorDetails, startedAt);
+}
+
+/** Regenerate only one requested keyframe and return its replacement metadata. */
 export async function regenerateKeyframe(
   product: ProductDraft,
   script: VideoScript,
-  label: string,
-  index: number
-): Promise<string> {
+  index: number,
+  options?: { demoMode?: boolean },
+): Promise<KeyframeGenerationResult> {
+  const startedAt = Date.now();
+  const label = KEYFRAME_LABELS[index];
+  const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !process.env.ARK_API_KEY;
+  if (demoMode) {
+    return resultMetadata(
+      [fallbackFrame(index, 'Demo/fallback mode enabled')],
+      0,
+      ['Demo/fallback mode enabled'],
+      startedAt,
+    );
+  }
+
   try {
-    const prompt = buildKeyframePrompt(product, script, label, index);
-    const imageUrl = await generateImageFromPrompt(prompt, { size: '2k' });
-    return imageUrl;
+    const imageUrl = await generateImageFromPrompt(
+      buildKeyframePrompt(product, script, label),
+      { size: '2k' },
+    );
+    return resultMetadata(
+      [{
+        id: `kf-${startedAt}-${index}`,
+        label,
+        imageUrl,
+        source: 'byteplus',
+        status: 'success',
+      }],
+      1,
+      [],
+      startedAt,
+    );
   } catch (error) {
-    console.error('Keyframe regeneration failed:', error);
-    // Return a different fallback
-    const fallbackIndex = (index + 1) % FALLBACK_KEYFRAMES.length;
-    return FALLBACK_KEYFRAMES[fallbackIndex]?.imageUrl || '';
+    const message = publicError(error);
+    return resultMetadata([fallbackFrame(index, message)], 0, [message], startedAt);
   }
 }
 
-/**
- * Build a detailed prompt for each keyframe type
- */
 function buildKeyframePrompt(
   product: ProductDraft,
   script: VideoScript,
   label: string,
-  index: number
 ): string {
-  const basePrompt = `Professional fashion/beauty product photography,
-${product.style} style, soft luxury aesthetic, high-end cosmetics brand feel,
-premium quality, editorial standard,`;
-
   const labelSpecifics: Record<string, string> = {
-    'Hero Close-up': `
-extreme close-up of product texture,
-dramatic lighting highlighting key features,
-shallow depth of field, beautiful bokeh,
-macro shot showing product quality,
-professional studio lighting,
-centered composition, clean background`,
-
-    'Lifestyle': `
-product in natural lifestyle setting,
-aspirational and elegant mood,
-soft natural lighting from window,
-minimalist home aesthetic,
-product as focal point,
-relatable yet premium feel,
-beautiful depth and dimension`,
-
-    'Dynamic Shot': `
-product in motion or dynamic angle,
-energetic composition with movement,
-creative perspective or unusual angle,
-visually striking and memorable,
-modern and fresh approach,
-creates visual interest and excitement`,
-
-    'End Frame': `
-product hero shot with brand identity,
-clean gradient or solid background,
-perfect for text overlay and CTA,
-professional product photography,
-balanced composition,
-product prominently featured,
-commercial quality`,
+    'Hero Close-up': 'extreme close-up of the product texture with shallow depth of field',
+    Lifestyle: 'the product in an aspirational natural lifestyle setting',
+    'Dynamic Shot': 'the product in a dynamic angle with energetic movement',
+    'End Frame': 'a clean product hero shot suitable for a CTA',
   };
 
-  const platformStyle = getPlatformStyle(product.platform);
-
-  return `${basePrompt}
-${labelSpecifics[label]}.
-
-Product: ${product.name}.
-Product Description: ${script.body.substring(0, 150)}.
-Visual Style: ${product.style} aesthetic.
-${platformStyle}
-
-Output: Vertical 9:16 aspect ratio, high resolution, no text overlay, no logos or watermarks.
-Quality: Premium, publication-ready, magazine quality.`;
-}
-
-/**
- * Get platform-specific styling
- */
-function getPlatformStyle(platform: string): string {
-  const styles: Record<string, string> = {
-    TikTok: 'Platform: TikTok - trendy, bold colors, dynamic composition.',
-    'Instagram Reels': 'Platform: Instagram - polished, aesthetic, on-brand colors.',
-    'YouTube Shorts': 'Platform: YouTube - clear, impactful, storytelling composition.',
-    'Instagram Feed': 'Platform: Instagram Feed - square composition, high production value.',
-    Xiaohongshu: 'Platform: Xiaohongshu - authentic, detailed, educational composition.',
-    Custom: 'Platform: General - versatile and adaptable composition.',
-  };
-
-  return styles[platform] || styles.Custom;
+  return `Professional ${product.style} fashion and beauty product photography.
+Shot type: ${labelSpecifics[label]}.
+Product name: ${product.name}.
+Product description: ${product.description}.
+Story context: ${script.body}.
+Uploaded product image reference: ${product.imageUrl || 'not provided'}.
+Platform: ${product.platform}.
+Output a vertical 9:16 high-resolution image with no text, logos, or watermarks.`;
 }

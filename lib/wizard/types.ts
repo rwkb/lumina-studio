@@ -28,6 +28,25 @@ export type Language = (typeof LANGUAGES)[number];
 export type WizardStep = 1 | 2 | 3 | 4 | 5;
 
 export type ImageSource = 'upload' | 'url';
+export type GenerationSource = 'byteplus' | 'fallback';
+export type GenerationStatus = 'success' | 'partial' | 'fallback' | 'error';
+
+export interface GenerationMetadata {
+  source: GenerationSource;
+  status: GenerationStatus;
+  error?: string;
+  requestId?: string;
+  taskId?: string;
+  elapsedMs?: number;
+}
+
+export interface StageTelemetry extends GenerationMetadata {
+  startedAt?: string;
+}
+
+export type WizardTelemetry = Partial<
+  Record<'script' | 'keyframes' | 'video' | 'assembly', StageTelemetry>
+>;
 
 export interface ProductDraft {
   imageUrl: string | null;
@@ -41,7 +60,7 @@ export interface ProductDraft {
   language: Language;
 }
 
-export interface VideoScript {
+export interface VideoScript extends Partial<GenerationMetadata> {
   hook: string;
   body: string;
   cta: string;
@@ -60,13 +79,13 @@ export const KEYFRAME_LABELS = [
 
 export type KeyframeLabel = (typeof KEYFRAME_LABELS)[number];
 
-export interface Keyframe {
+export interface Keyframe extends Partial<GenerationMetadata> {
   id: string;
   label: KeyframeLabel;
   imageUrl: string;
 }
 
-export interface GeneratedVideo {
+export interface GeneratedVideo extends Partial<GenerationMetadata> {
   id: string;
   title: string;
   platform: Platform;
