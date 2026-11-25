@@ -36,6 +36,7 @@ export interface GenerationMetadata {
   status: GenerationStatus;
   error?: string;
   requestId?: string;
+  providerRequestId?: string;
   taskId?: string;
   elapsedMs?: number;
   tts?: {

@@ -27,15 +27,30 @@ export async function POST(request: NextRequest) {
 
     const script = await generateScript(product, variant, { demoMode });
     const elapsedMs = Date.now() - startedAt;
+    const providerRequestId = script.requestId;
+    const responseScript = {
+      ...script,
+      requestId,
+      ...(providerRequestId ? { providerRequestId } : {}),
+      elapsedMs,
+    };
     return NextResponse.json({
       success: script.source === 'byteplus',
-      script: { ...script, requestId, elapsedMs },
+      script: responseScript,
       source: script.source,
       status: script.status,
       error: script.error,
       requestId,
+      ...(providerRequestId ? { providerRequestId } : {}),
       elapsedMs,
-      metadata: { source: script.source, status: script.status, error: script.error, requestId, elapsedMs },
+      metadata: {
+        source: script.source,
+        status: script.status,
+        error: script.error,
+        requestId,
+        ...(providerRequestId ? { providerRequestId } : {}),
+        elapsedMs,
+      },
     });
   } catch {
     return NextResponse.json(

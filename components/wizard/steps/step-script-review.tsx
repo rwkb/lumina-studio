@@ -168,6 +168,7 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
             source: data.source || data.script?.source || 'fallback',
             status: data.status || data.script?.status || 'fallback',
             requestId: data.requestId || data.script?.requestId,
+            providerRequestId: data.providerRequestId || data.script?.providerRequestId,
             elapsedMs: data.elapsedMs ?? data.script?.elapsedMs,
             startedAt: new Date().toISOString(),
           };
@@ -227,6 +228,7 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
         source: data.source || data.script?.source || 'fallback',
         status: data.status || data.script?.status || 'fallback',
         requestId: data.requestId || data.script?.requestId,
+        providerRequestId: data.providerRequestId || data.script?.providerRequestId,
         elapsedMs: data.elapsedMs ?? data.script?.elapsedMs,
         startedAt: new Date().toISOString(),
       };

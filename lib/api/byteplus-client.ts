@@ -36,7 +36,7 @@ export interface VideoGenerationResult extends BytePlusRequestMetadata {
 }
 
 export class BytePlusClientError extends Error {
-  readonly code: 'provider' | 'timeout' | 'configuration';
+  readonly code: 'provider' | 'timeout' | 'configuration' | 'terminal';
   readonly status?: number;
   readonly requestId?: string;
   readonly taskId?: string;
@@ -45,7 +45,7 @@ export class BytePlusClientError extends Error {
   constructor(
     message: string,
     options: {
-      code?: 'provider' | 'timeout' | 'configuration';
+      code?: 'provider' | 'timeout' | 'configuration' | 'terminal';
       status?: number;
       requestId?: string;
       taskId?: string;
@@ -368,13 +368,14 @@ async function pollVideoTask(
       }
       if (data.status === 'failed' || data.status === 'cancelled' || data.status === 'canceled') {
         throw new BytePlusClientError('BytePlus video task failed', {
+          code: 'terminal',
           requestId: lastRequestId,
           taskId,
           elapsedMs: Date.now() - startedAt,
         });
       }
     } catch (error) {
-      if (error instanceof BytePlusClientError && error.code === 'timeout') throw error;
+      if (error instanceof BytePlusClientError && (error.code === 'timeout' || error.code === 'terminal')) throw error;
       if (error instanceof BytePlusClientError && error.status && !TRANSIENT_STATUS_CODES.has(error.status)) {
         throw new BytePlusClientError('BytePlus video task polling failed', {
           status: error.status,

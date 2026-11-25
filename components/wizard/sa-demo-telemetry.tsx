@@ -54,10 +54,11 @@ function StageDetails({ stage }: { stage?: StageTelemetry }) {
           </span>
         )}
       </div>
-      {(stage.requestId || stage.taskId) && (
+      {(stage.requestId || stage.providerRequestId || stage.taskId) && (
         <div className="break-all text-ink-400">
           {stage.requestId && <span>Request: {stage.requestId}</span>}
-          {stage.requestId && stage.taskId && <span> · </span>}
+          {stage.providerRequestId && <span> · Provider: {stage.providerRequestId}</span>}
+          {(stage.requestId || stage.providerRequestId) && stage.taskId && <span> · </span>}
           {stage.taskId && <span>Task: {stage.taskId}</span>}
         </div>
       )}

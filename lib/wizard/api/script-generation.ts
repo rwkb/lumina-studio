@@ -2,7 +2,7 @@
 
 import { BytePlusClientError, generateTextWithMetadata } from '@/lib/api/byteplus-client';
 import type { ProductDraft, VideoScript } from '../types';
-import { FALLBACK_SCRIPT } from '../fallback-data';
+import { buildMockScript } from '../mock-data';
 
 export const SYSTEM_PROMPT = `You are an expert video script writer for fashion and beauty brands.
 Generate engaging, platform-optimized short-form video scripts that drive conversions.
@@ -39,16 +39,16 @@ function cleanText(
 
   if (section === 'hook' || section === 'cta') {
     const sentences = cleaned.split(/[.!?]+/).filter((sentence) => sentence.trim());
-    cleaned = sentences[0] || cleaned;
     const maxWords = section === 'hook' ? 15 : 12;
+    cleaned = sentences[0] || cleaned;
     const words = cleaned.split(' ');
     if (words.length > maxWords) cleaned = words.slice(0, maxWords).join(' ');
-    if (section === 'cta' && !/[.!?]$/.test(cleaned)) cleaned += '.';
+    if (section === 'cta' && cleaned && !/[.!?]$/.test(cleaned)) cleaned += '.';
   } else if (section === 'body') {
     const sentences = cleaned.split(/[.!?]+/).filter((sentence) => sentence.trim());
     const maxSentences = duration === '15s' ? 1 : duration === '30s' ? 2 : 3;
     cleaned = sentences.slice(0, maxSentences).join('. ').trim();
-    if (!cleaned.endsWith('.')) cleaned += '.';
+    if (cleaned && !cleaned.endsWith('.')) cleaned += '.';
     const maxWords = duration === '15s' ? 20 : duration === '30s' ? 40 : 60;
     if (cleaned.split(' ').length > maxWords) {
       cleaned = `${cleaned.split(' ').slice(0, maxWords).join(' ').replace(/[.!?]$/, '')}.`;
@@ -79,11 +79,14 @@ function isValidScript(value: unknown): value is RawScript {
 }
 
 function fallbackScript(
+  product: ProductDraft,
+  variant: number,
   error?: string,
   metadata?: { requestId?: string; elapsedMs?: number },
 ): VideoScript {
+  const fallback = buildMockScript(product, variant);
   return {
-    ...FALLBACK_SCRIPT,
+    ...fallback,
     ...(error ? { error } : {}),
     ...(metadata?.requestId ? { requestId: metadata.requestId } : {}),
     ...(metadata?.elapsedMs !== undefined ? { elapsedMs: metadata.elapsedMs } : {}),
@@ -134,16 +137,16 @@ export async function generateScript(
   options?: { demoMode?: boolean },
 ): Promise<VideoScript> {
   const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !process.env.ARK_API_KEY;
-  if (demoMode) return fallbackScript('Demo/fallback mode enabled');
+  if (demoMode) return fallbackScript(product, variant, 'Demo/fallback mode enabled', { elapsedMs: 0 });
 
   try {
     const generated = await generateTextWithMetadata(buildPrompt(product, variant), SYSTEM_PROMPT);
     const parsed = parseJsonResponse(generated.text);
     if (!isValidScript(parsed)) {
-      return fallbackScript('Provider returned an incomplete script', generated);
+      return fallbackScript(product, variant, 'Provider returned an incomplete script', generated);
     }
 
-    return {
+    const cleaned: RawScript = {
       hook: cleanText(parsed.hook, 'hook', product.duration, product.language),
       body: cleanText(parsed.body, 'body', product.duration, product.language),
       cta: cleanText(parsed.cta, 'cta', product.duration, product.language),
@@ -151,13 +154,20 @@ export async function generateScript(
       seedancePrompt: parsed.seedancePrompt.trim(),
       caption: parsed.caption.trim(),
       hashtags: parsed.hashtags.trim(),
+    };
+    if (!isValidScript(cleaned)) {
+      return fallbackScript(product, variant, 'Provider script content was empty after cleanup', generated);
+    }
+
+    return {
+      ...cleaned,
       source: 'byteplus',
       status: 'success',
       ...(generated.requestId ? { requestId: generated.requestId } : {}),
       elapsedMs: generated.elapsedMs,
     };
   } catch (error) {
-    return fallbackScript(publicError(error), errorMetadata(error));
+    return fallbackScript(product, variant, publicError(error), errorMetadata(error));
   }
 }
 

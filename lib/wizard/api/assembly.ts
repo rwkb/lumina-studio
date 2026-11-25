@@ -29,8 +29,9 @@ function isSupportedInput(url: string): boolean {
 }
 
 function outputUrl(filename: string): string {
-  const base = process.env.FFMPEG_OUTPUT_BASE_URL || '/generated';
-  return `${base.replace(/\/$/, '')}/${filename}`;
+  // The generated route reads from FFMPEG_OUTPUT_DIR, so this URL always maps to
+  // the artifact written by the same server runtime.
+  return `/generated/${filename}`;
 }
 
 /**
