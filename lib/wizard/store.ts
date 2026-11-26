@@ -194,12 +194,16 @@ export const useWizardStore = create<WizardState>()(
         script: state.script,
         keyframes: state.keyframes,
         selectedKeyframeIds: state.selectedKeyframeIds,
-        generatedVideos: state.generatedVideos,
+        generatedVideos: state.generatedVideos.map((video) =>
+          video.source === 'byteplus'
+            ? { ...video, videoUrl: '', posterUrl: '' }
+            : video,
+        ),
         demoMode: state.demoMode,
         projectId: state.projectId,
         jobId: state.jobId,
         sourceArtifactId: state.sourceArtifactId,
-        artifacts: state.artifacts,
+        artifacts: state.artifacts.map(({ url: _url, ...artifact }) => artifact),
         telemetry: state.telemetry,
       }),
       merge: (persisted, current) => {

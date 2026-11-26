@@ -220,6 +220,18 @@ export async function runSeedReelVideoJob(
         });
         await persist(adapter, job);
       },
+      onVideoError: async (video) => {
+        stage(job, 'video', 'failed', {
+          source: sourceFor(adapter),
+          taskId: video.taskId,
+          requestId: video.requestId || job.requestId,
+          elapsedMs: video.elapsedMs,
+          retryCount: 1,
+          error: { code: 'scene_failed', message: video.error || 'Video scene failed' },
+          artifactIds: [...artifactIds],
+        });
+        await persist(adapter, job);
+      },
     });
     const resultVideos: JobVideoResult['videos'] = [];
     const playbackVideos: GeneratedVideo[] = [];
@@ -304,7 +316,18 @@ export async function runSeedReelVideoJob(
   } catch (error) {
     job.status = 'failed';
     job.error = { code: 'worker_failed', message: error instanceof Error ? error.message : 'Video generation worker failed' };
-    stage(job, 'video', 'failed', { source: sourceFor(adapter), error: job.error, elapsedMs: Date.now() - startedAt, artifactIds: [...artifactIds] });
+    const failedStage = job.stages.find((item) => item.stage === 'video' && item.status === 'failed');
+    if (!failedStage) {
+      stage(job, 'video', 'failed', {
+        source: sourceFor(adapter),
+        error: job.error,
+        elapsedMs: Date.now() - startedAt,
+        artifactIds: [...artifactIds],
+      });
+    } else {
+      failedStage.updatedAt = now();
+      failedStage.elapsedMs = failedStage.elapsedMs || Date.now() - startedAt;
+    }
     await persist(adapter, job);
     return job;
   }

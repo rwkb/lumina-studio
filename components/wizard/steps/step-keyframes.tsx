@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Check, RefreshCw } from 'lucide-react';
 import { useWizardStore, MIN_SELECTED_KEYFRAMES } from '@/lib/wizard/store';
@@ -43,6 +43,7 @@ function KeyframeCard({
           src={keyframe.imageUrl}
           alt={keyframe.label}
           onError={(e) => {
+            if (keyframe.source === 'byteplus') return;
             // Apply a local fallback at most once so a broken fallback cannot loop.
             if (e.currentTarget.dataset.fallbackApplied === 'true') return;
             const fallback = FALLBACK_KEYFRAMES.find((f) => f.label === keyframe.label);
@@ -148,10 +149,12 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
   const setStageTelemetry = useWizardStore((state) => state.setStageTelemetry);
 
   const [isLoading, setIsLoading] = useState(keyframes.length === 0);
+  const [generationError, setGenerationError] = useState<string | null>(null);
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
+  const configuredMode = useRef(false);
 
   useEffect(() => {
-    if (keyframes.length === 0 && product.name && product.description) {
+    if (keyframes.length === 0 && product.name && product.description && !generationError) {
       const controller = new AbortController();
       let cancelled = false;
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -172,10 +175,14 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
           if (cancelled) return;
 
           if (!response.ok) {
-            throw new Error('Failed to generate keyframes');
+            const failure = await response.json().catch(() => ({})) as { source?: string; error?: string };
+            configuredMode.current = configuredMode.current || failure.source === 'byteplus';
+            throw new Error(failure.error || 'Failed to generate keyframes');
           }
 
           const data = await response.json();
+          configuredMode.current = configuredMode.current || data.source === 'byteplus';
+          setGenerationError(null);
           if (cancelled) return;
 
           setKeyframes(data.keyframes);
@@ -193,18 +200,27 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
         } catch (error) {
           if (cancelled) return;
 
-          if (onStatusChange) {
-            onStatusChange('fallback');
+          const message = error instanceof Error ? error.message : 'Keyframe generation failed';
+          setGenerationError(message);
+          if (configuredMode.current) {
+            onStatusChange?.('fallback');
+            setStageTelemetry('keyframes', {
+              source: 'byteplus',
+              status: 'error',
+              error: message,
+              startedAt: new Date().toISOString(),
+            });
+            setKeyframes([]);
+          } else {
+            onStatusChange?.('fallback');
+            setStageTelemetry('keyframes', {
+              source: 'fallback',
+              status: 'fallback',
+              error: message,
+              startedAt: new Date().toISOString(),
+            });
+            setKeyframes(buildMockKeyframes(product.imageUrl));
           }
-          setStageTelemetry('keyframes', {
-            source: 'fallback',
-            status: 'fallback',
-            error: error instanceof Error ? error.message : 'Keyframe generation failed',
-            startedAt: new Date().toISOString(),
-          });
-
-          const fallbackKeyframes = buildMockKeyframes(product.imageUrl);
-          setKeyframes(fallbackKeyframes);
         } finally {
           if (!cancelled) setIsLoading(false);
         }
@@ -217,7 +233,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
         if (timeoutId) clearTimeout(timeoutId);
       };
     }
-  }, [demoMode, keyframes.length, onStatusChange, product, script, setKeyframes, setStageTelemetry]);
+  }, [demoMode, generationError, keyframes.length, onStatusChange, product, script, setKeyframes, setStageTelemetry]);
 
   const handleRegenerate = async (id: string) => {
     setRegeneratingId(id);
@@ -242,10 +258,14 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
       });
 
       if (!response.ok) {
-        throw new Error('Failed to regenerate keyframe');
+        const failure = await response.json().catch(() => ({})) as { source?: string; error?: string };
+        configuredMode.current = configuredMode.current || failure.source === 'byteplus';
+        throw new Error(failure.error || 'Failed to regenerate keyframe');
       }
 
       const data = await response.json();
+      configuredMode.current = configuredMode.current || data.source === 'byteplus';
+      setGenerationError(null);
       const stage = {
         ...(data.metadata || {}),
         source: data.source || data.metadata?.source || 'fallback',
@@ -264,22 +284,34 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
       }
     } catch (error) {
       console.error('Keyframe regeneration error:', error);
-      // Fallback to alternate mock image
-      const currentUrls = keyframes.map((k) => k.imageUrl);
-      const newImageUrl = pickAlternateKeyframeImage(currentUrls);
-      replaceKeyframe(id, {
-        imageUrl: newImageUrl,
-        source: 'fallback',
-        status: 'fallback',
-        error: error instanceof Error ? error.message : 'Keyframe regeneration failed',
-      });
-      setStageTelemetry('keyframes', {
-        source: 'fallback',
-        status: 'fallback',
-        error: error instanceof Error ? error.message : 'Keyframe regeneration failed',
-        startedAt: new Date().toISOString(),
-      });
-      onStatusChange?.('fallback');
+      const message = error instanceof Error ? error.message : 'Keyframe regeneration failed';
+      setGenerationError(message);
+      if (configuredMode.current) {
+        setStageTelemetry('keyframes', {
+          source: 'byteplus',
+          status: 'error',
+          error: message,
+          startedAt: new Date().toISOString(),
+        });
+        onStatusChange?.('fallback');
+      } else {
+        // Fallback to alternate mock image only in local/demo mode.
+        const currentUrls = keyframes.map((k) => k.imageUrl);
+        const newImageUrl = pickAlternateKeyframeImage(currentUrls);
+        replaceKeyframe(id, {
+          imageUrl: newImageUrl,
+          source: 'fallback',
+          status: 'fallback',
+          error: message,
+        });
+        setStageTelemetry('keyframes', {
+          source: 'fallback',
+          status: 'fallback',
+          error: message,
+          startedAt: new Date().toISOString(),
+        });
+        onStatusChange?.('fallback');
+      }
     } finally {
       setRegeneratingId(null);
     }
@@ -304,6 +336,12 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
         title="Select your keyframes"
         description="Choose at least 2 frames that will define your video's visual story. We'll generate smooth transitions between them."
       />
+
+      {generationError && (
+        <div className="mb-6 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert">
+          {generationError}
+        </div>
+      )}
 
       {isLoading ? (
         <LoadingSkeleton count={4} />

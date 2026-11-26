@@ -216,12 +216,16 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
   const setGeneratedVideos = useWizardStore((state) => state.setGeneratedVideos);
   const demoMode = useWizardStore((state) => state.demoMode);
   const projectId = useWizardStore((state) => state.projectId);
+  const jobId = useWizardStore((state) => state.jobId);
   const sourceArtifactId = useWizardStore((state) => state.sourceArtifactId);
   const telemetry = useWizardStore((state) => state.telemetry);
   const setStageTelemetry = useWizardStore((state) => state.setStageTelemetry);
   const setPlatformReferences = useWizardStore((state) => state.setPlatformReferences);
 
-  const [isGenerating, setIsGenerating] = useState(generatedVideos.length === 0);
+  const needsConfiguredRefresh = Boolean(
+    jobId && generatedVideos.some((video) => video.source === 'byteplus' && !video.videoUrl),
+  );
+  const [isGenerating, setIsGenerating] = useState(generatedVideos.length === 0 || needsConfiguredRefresh);
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [generationError, setGenerationError] = useState<string | null>(null);
 
@@ -229,7 +233,7 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
   const activeController = useRef<AbortController | null>(null);
   const configuredMode = useRef(false);
 
-  const generateVideos = useCallback(async (isRegeneration = false) => {
+  const generateVideos = useCallback(async (isRegeneration = false, statusUrlOverride?: string) => {
     const sequence = requestSequence.current + 1;
     requestSequence.current = sequence;
     activeController.current?.abort();
@@ -291,19 +295,21 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
     };
 
     try {
-      const response = await fetch('/api/generate-video', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          keyframes: selectedKeyframes,
-          product,
-          script,
-          demoMode,
-          projectId,
-          sourceArtifactId,
-        }),
-        signal: controller.signal,
-      });
+      const response = statusUrlOverride
+        ? await fetch(statusUrlOverride, { signal: controller.signal })
+        : await fetch('/api/generate-video', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              keyframes: selectedKeyframes,
+              product,
+              script,
+              demoMode,
+              projectId,
+              sourceArtifactId,
+            }),
+            signal: controller.signal,
+          });
 
       if (!response.ok && response.status !== 202) {
         const failure = await response.json().catch(() => ({})) as Record<string, any>;
@@ -320,6 +326,14 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
       if (sequence !== requestSequence.current) return;
 
       const videos = mapVideos(data);
+      const terminalStatus = data.status || data.job?.status;
+      if (
+        configuredMode.current &&
+        (terminalStatus === 'succeeded' || terminalStatus === 'partial') &&
+        (videos.length === 0 || videos.some((video) => !video.videoUrl))
+      ) {
+        throw new Error('Configured video delivery is not ready with a valid signed URL');
+      }
       if (data.jobId) {
         setPlatformReferences({
           projectId: data.projectId || data.job?.projectId,
@@ -327,7 +341,7 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
           artifacts: (data.artifacts || data.job?.artifacts || []).map((artifact: { artifactId: string; kind?: string; downloadUrl?: string | null }) => ({
             artifactId: artifact.artifactId,
             kind: artifact.kind,
-            url: artifact.downloadUrl || undefined,
+            ...(configuredMode.current ? {} : { url: artifact.downloadUrl || undefined }),
           })),
         });
       }
@@ -412,6 +426,8 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
   useEffect(() => {
     if (generatedVideos.length === 0 && keyframes.length > 0 && !generationError) {
       void generateVideos();
+    } else if (needsConfiguredRefresh && jobId) {
+      void generateVideos(false, `/api/jobs/${encodeURIComponent(jobId)}`);
     } else if (generatedVideos.length > 0) {
       setIsGenerating(false);
     }
@@ -419,7 +435,7 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
     return () => {
       activeController.current?.abort();
     };
-  }, [generatedVideos.length, keyframes.length, generateVideos, generationError]);
+  }, [generatedVideos.length, generateVideos, generationError, jobId, keyframes.length, needsConfiguredRefresh]);
 
 
   const handleDownload = async (video: GeneratedVideo) => {

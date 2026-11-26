@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown, ChevronUp, RefreshCw, Sparkles } from 'lucide-react';
 import { toAPIStatus, type APIStatus } from '@/components/wizard/api-status-indicator';
@@ -130,14 +130,17 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
   const setScript = useWizardStore((state) => state.setScript);
   const updateScript = useWizardStore((state) => state.updateScript);
   const demoMode = useWizardStore((state) => state.demoMode);
+  const telemetry = useWizardStore((state) => state.telemetry);
   const setStageTelemetry = useWizardStore((state) => state.setStageTelemetry);
 
   const [isLoading, setIsLoading] = useState(!script);
+  const [scriptError, setScriptError] = useState<string | null>(null);
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [regenerateVariant, setRegenerateVariant] = useState(0);
+  const configuredMode = useRef(telemetry.script?.source === 'byteplus');
 
   useEffect(() => {
-    if (!script) {
+    if (!script && !scriptError) {
       // Call API to generate script
       const generate = async () => {
         try {
@@ -158,13 +161,16 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
           clearTimeout(timeoutId);
 
           if (!response.ok) {
-            throw new Error('Failed to generate script');
+            const failure = await response.json().catch(() => ({})) as { source?: string; error?: string };
+            configuredMode.current = configuredMode.current || failure.source === 'byteplus';
+            throw new Error(failure.error || 'Failed to generate script');
           }
 
           const data = await response.json();
+          configuredMode.current = configuredMode.current || data.source === 'byteplus';
+          setScriptError(null);
           setScript(data.script);
           const stage = {
-            ...(data.metadata || data.script),
             source: data.source || data.script?.source || 'fallback',
             status: data.status || data.script?.status || 'fallback',
             requestId: data.requestId || data.script?.requestId,
@@ -176,16 +182,28 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
           onStatusChange?.(toAPIStatus(stage.source, stage.status));
         } catch (error) {
           console.error('Script generation error:', error);
-          // Fallback to mock data on error
-          const fallbackScript = buildMockScript(product, regenerateVariant);
-          setScript(fallbackScript);
-          setStageTelemetry('script', {
-            source: 'fallback',
-            status: 'fallback',
-            error: error instanceof Error ? error.message : 'Script generation failed',
-            startedAt: new Date().toISOString(),
-          });
-          onStatusChange?.('fallback');
+          const message = error instanceof Error ? error.message : 'Script generation failed';
+          if (configuredMode.current) {
+            setScript(null);
+            setScriptError(message);
+            setStageTelemetry('script', {
+              source: 'byteplus',
+              status: 'error',
+              error: message,
+              startedAt: new Date().toISOString(),
+            });
+            onStatusChange?.('fallback');
+          } else {
+            const fallbackScript = buildMockScript(product, regenerateVariant);
+            setScript(fallbackScript);
+            setStageTelemetry('script', {
+              source: 'fallback',
+              status: 'fallback',
+              error: message,
+              startedAt: new Date().toISOString(),
+            });
+            onStatusChange?.('fallback');
+          }
         } finally {
           setIsLoading(false);
         }
@@ -194,12 +212,13 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
       generate();
       return;
     }
-  }, [script, product, setScript, regenerateVariant, demoMode, onStatusChange, setStageTelemetry]);
+  }, [script, scriptError, product, setScript, regenerateVariant, demoMode, onStatusChange, setStageTelemetry]);
 
   const handleRegenerate = async () => {
     setIsRegenerating(true);
     const nextVariant = regenerateVariant + 1;
     setRegenerateVariant(nextVariant);
+    setScriptError(null);
 
     try {
       onStatusChange?.('checking');
@@ -218,10 +237,14 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
       clearTimeout(timeoutId);
 
       if (!response.ok) {
-        throw new Error('Failed to regenerate script');
+        const failure = await response.json().catch(() => ({})) as { source?: string; error?: string };
+        configuredMode.current = configuredMode.current || failure.source === 'byteplus';
+        throw new Error(failure.error || 'Failed to regenerate script');
       }
 
       const data = await response.json();
+      configuredMode.current = configuredMode.current || data.source === 'byteplus';
+      setScriptError(null);
       setScript(data.script);
       const stage = {
         ...(data.metadata || data.script),
@@ -236,16 +259,28 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
       onStatusChange?.(toAPIStatus(stage.source, stage.status));
     } catch (error) {
       console.error('Script regeneration error:', error);
-      // Fallback to mock data on error
-      const fallbackScript = buildMockScript(product, nextVariant);
-      setScript(fallbackScript);
-      setStageTelemetry('script', {
-        source: 'fallback',
-        status: 'fallback',
-        error: error instanceof Error ? error.message : 'Script regeneration failed',
-        startedAt: new Date().toISOString(),
-      });
-      onStatusChange?.('fallback');
+      const message = error instanceof Error ? error.message : 'Script regeneration failed';
+      if (configuredMode.current) {
+        setScript(null);
+        setScriptError(message);
+        setStageTelemetry('script', {
+          source: 'byteplus',
+          status: 'error',
+          error: message,
+          startedAt: new Date().toISOString(),
+        });
+        onStatusChange?.('fallback');
+      } else {
+        const fallbackScript = buildMockScript(product, nextVariant);
+        setScript(fallbackScript);
+        setStageTelemetry('script', {
+          source: 'fallback',
+          status: 'fallback',
+          error: message,
+          startedAt: new Date().toISOString(),
+        });
+        onStatusChange?.('fallback');
+      }
     } finally {
       setIsRegenerating(false);
     }
@@ -284,6 +319,12 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
           {script.elapsedMs !== undefined && <span>• {script.elapsedMs}ms</span>}
           {script.requestId && <span className="break-all">• Request: {script.requestId}</span>}
           {script.error && <span className="text-amber-700">• {script.error}</span>}
+        </div>
+      )}
+
+      {scriptError && !script && (
+        <div className="mb-5 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert">
+          {scriptError}
         </div>
       )}
 

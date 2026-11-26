@@ -103,10 +103,10 @@ export async function POST(request: NextRequest) {
     const boundedProjectId = boundedString(projectId, 128);
     const boundedSourceArtifactId = boundedString(sourceArtifactId, 128);
     if (config.mode === 'byteplus') {
-      if (!isConfiguredBytePlus(config) || !adapter.dispatchJob || !process.env.ARK_API_KEY) {
+      if (!isConfiguredBytePlus(config) || !adapter.dispatchJob) {
         return errorResponse(requestId, startedAt, config.configurationError || 'BytePlus asynchronous job dispatch is unavailable', 503);
       }
-      if (!boundedSourceArtifactId && keyframes.some((keyframe) => keyframe.imageUrl.startsWith('data:'))) {
+      if (!boundedSourceArtifactId && (product.imageUrl?.startsWith('data:') || keyframes.some((keyframe) => keyframe.imageUrl.startsWith('data:')))) {
         return errorResponse(requestId, startedAt, 'Configured BytePlus jobs require a source artifact reference', 400);
       }
 

@@ -55,6 +55,19 @@ function requiredUrl(value: unknown, baseUrl: string | undefined): string | unde
   }
 }
 
+function safeUploadHeaders(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const allowed = new Set(['cache-control', 'content-md5', 'content-type']);
+  const headers: Record<string, string> = {};
+  Object.entries(value as Record<string, unknown>).forEach(([name, headerValue]) => {
+    const normalizedName = name.toLowerCase();
+    const checksumHeader = /^x-(?:amz|tos)-checksum-[a-z0-9-]+$/.test(normalizedName);
+    if ((!allowed.has(normalizedName) && !checksumHeader) || typeof headerValue !== 'string' || headerValue.length > 256) return;
+    headers[normalizedName] = headerValue;
+  });
+  return Object.keys(headers).length > 0 ? headers : undefined;
+}
+
 function projectJobResult(
   result: JobVideoResult | undefined,
   deliveries: Map<string, ArtifactDelivery>,
@@ -124,7 +137,7 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
       elapsedMs: typeof value.elapsedMs === 'number' ? value.elapsedMs : 0,
       artifact,
       ...(uploadUrl ? { uploadUrl } : {}),
-      uploadHeaders: typeof value.uploadHeaders === 'object' && value.uploadHeaders ? value.uploadHeaders as Record<string, string> : undefined,
+      uploadHeaders: safeUploadHeaders(value.uploadHeaders),
       metadata: { adapter: 'byteplus', region: this.config.region as string },
     };
   }
