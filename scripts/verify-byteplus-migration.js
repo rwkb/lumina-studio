@@ -26,6 +26,7 @@ for (const file of [
   'app/api/artifacts/upload/route.ts',
   'app/api/jobs/[jobId]/route.ts',
   'app/api/artifacts/[artifactId]/download/route.ts',
+  'app/api/artifacts/[artifactId]/complete/route.ts',
   'lib/platform/worker/video-job.ts',
   'app/api/generate-video/route.ts',
   'components/wizard/steps/step-generate.tsx',
@@ -245,5 +246,107 @@ function publicRemoteRecord(record) {
 }
 const publicRecord = publicRemoteRecord({ artifactId: 'artifact-1', objectKey: 'media/artifact-1.mp4', status: 'ready', providerResponse: 'secret', signingKey: 'secret' });
 assert.deepEqual(publicRecord, { artifactId: 'artifact-1', objectKey: 'media/artifact-1.mp4', status: 'ready' }, 'remote record projection drops unknown fields');
+
+// Convergence findings: configured delivery URL trust boundary.
+// The configured delivery base itself must reject a raw provider host, not just URLs checked against it.
+function isRawProviderHost(value) {
+  try {
+    const url = typeof value === 'string' ? new URL(value) : value;
+    const host = url.hostname.toLowerCase();
+    return host.includes('ark.') || host.endsWith('.bytepluses.com') || host.endsWith('.volces.com');
+  } catch {
+    return false;
+  }
+}
+function cleanDeliveryBase(value) {
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'https:') return undefined;
+    if (isRawProviderHost(parsed)) return undefined;
+    return parsed.toString().replace(/\/$/, '');
+  } catch {
+    return undefined;
+  }
+}
+assert.equal(cleanDeliveryBase('https://ark.ap-southeast.bytepluses.com/artifacts'), undefined, 'a raw ModelArk host is rejected as a configured delivery base');
+assert.equal(cleanDeliveryBase('https://media.volces.com/artifacts'), undefined, 'a raw Volces host is rejected as a configured delivery base');
+assert.equal(cleanDeliveryBase('https://cdn.example.test/artifacts'), 'https://cdn.example.test/artifacts', 'a CDN delivery base is accepted');
+assert.match(configSource, /isRawProviderHost/);
+assert.match(configSource, /rejectProviderHost: true/);
+assert.match(configSource, /artifactDeliveryBaseUrl = cleanUrl\(env\.BYTEPLUS_ARTIFACT_DELIVERY_BASE_URL, \{ rejectProviderHost: true \}\)/);
+
+// Every projected delivery URL must pass through the shared configured artifact URL policy,
+// not a reimplementation of the origin/path check.
+assert.match(adapterSource, /isConfiguredBoundaryUrl\(value, baseUrl\)/, 'the adapter reuses the shared boundary check instead of reimplementing it');
+assert.match(adapterSource, /isArtifactUrlAllowed\(candidateUrl, this\.config\)/, 'getArtifact applies the shared configured artifact URL policy before returning a delivery URL');
+const policySource = fs.readFileSync(path.join(root, 'lib/platform/artifact-url-policy.ts'), 'utf8');
+assert.match(policySource, /export function isRawProviderHost/);
+
+// Convergence findings: the local generated route must fail closed outside explicit local
+// compatibility mode, even when FFMPEG_OUTPUT_DIR is still set in a configured process.
+const generatedRouteSource = fs.readFileSync(path.join(root, 'app/generated/[filename]/route.ts'), 'utf8');
+assert.match(generatedRouteSource, /getPlatformConfig/, 'the generated route reads the platform config');
+assert.match(generatedRouteSource, /config\.mode === 'byteplus'/, 'the generated route rejects configured BytePlus mode');
+assert.match(generatedRouteSource, /NODE_ENV !== 'development'/, 'the generated route requires explicit local development mode');
+function generatedRouteAllowed({ mode, nodeEnv, outputDir, netlify, filename }) {
+  if (mode === 'byteplus') return false;
+  if (nodeEnv !== 'development') return false;
+  if (!outputDir) return false;
+  if (netlify === 'true') return false;
+  return /^[a-f0-9]{64}\.mp4$/.test(filename);
+}
+const validFilename = `${'a'.repeat(64)}.mp4`;
+assert.equal(
+  generatedRouteAllowed({ mode: 'byteplus', nodeEnv: 'production', outputDir: '/tmp/out', netlify: undefined, filename: validFilename }),
+  false,
+  'a configured BytePlus process fails closed even when a shared runtime left FFMPEG_OUTPUT_DIR set',
+);
+assert.equal(
+  generatedRouteAllowed({ mode: 'local', nodeEnv: 'production', outputDir: '/tmp/out', netlify: undefined, filename: validFilename }),
+  false,
+  'local mode outside development fails closed',
+);
+assert.equal(
+  generatedRouteAllowed({ mode: 'local', nodeEnv: 'development', outputDir: '/tmp/out', netlify: undefined, filename: validFilename }),
+  true,
+  'explicit local compatibility mode in development remains reachable',
+);
+assert.equal(
+  generatedRouteAllowed({ mode: 'demo', nodeEnv: 'development', outputDir: '/tmp/out', netlify: undefined, filename: validFilename }),
+  true,
+  'demo mode in development remains reachable',
+);
+
+// Convergence findings: signed artifact uploads need an explicit, verified completion transition
+// so a worker's subsequent status read only ever sees 'ready' once the remote record confirms it.
+assert.match(adapterSource, /async completeArtifact\(input: CompleteArtifactInput\)/, 'the adapter exposes an explicit completion operation');
+assert.match(adapterSource, /artifact\.artifactId !== input\.artifactId \|\| artifact\.status !== input\.outcome/, 'completion is verified against the exact requested outcome');
+assert.match(artifactSource, /adapter\.completeArtifact/, 'the browser-direct upload helper calls the completion operation when available');
+assert.match(workerSource, /adapter\.completeArtifact/, 'the worker artifact publication path calls the completion operation when available');
+const completeRouteSource = fs.readFileSync(path.join(root, 'app/api/artifacts/[artifactId]/complete/route.ts'), 'utf8');
+assert.match(completeRouteSource, /adapter\.completeArtifact/);
+function mockCompleteArtifact(store, artifactId, outcome) {
+  const current = store.get(artifactId);
+  if (!current) throw new Error('unknown artifact');
+  const next = { ...current, status: outcome };
+  store.set(artifactId, next);
+  return next;
+}
+function requireConfirmedTransition(store, artifactId, outcome) {
+  const completed = mockCompleteArtifact(store, artifactId, outcome);
+  if (completed.artifactId !== artifactId || completed.status !== outcome) {
+    throw new Error('Artifact completion was not confirmed');
+  }
+  return completed;
+}
+const completionStore = new Map([['artifact-1', { artifactId: 'artifact-1', status: 'pending' }]]);
+const readyArtifact = requireConfirmedTransition(completionStore, 'artifact-1', 'ready');
+assert.equal(readyArtifact.status, 'ready', 'a signed PUT success advances the durable record to ready');
+const idempotentRepeat = requireConfirmedTransition(completionStore, 'artifact-1', 'ready');
+assert.equal(idempotentRepeat.status, 'ready', 'repeating the ready completion stays idempotent');
+const failedStore = new Map([['artifact-2', { artifactId: 'artifact-2', status: 'pending' }]]);
+const failedArtifact = requireConfirmedTransition(failedStore, 'artifact-2', 'failed');
+assert.equal(failedArtifact.status, 'failed', 'a failed PUT advances the durable record to failed, never an assumed ready state');
+assert.throws(() => requireConfirmedTransition(new Map(), 'missing-artifact', 'ready'), /unknown artifact/, 'completion for an unknown artifact is rejected rather than assumed ready');
 
 console.log('BytePlus migration checks passed without credentials or network calls.');

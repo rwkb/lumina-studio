@@ -1,4 +1,4 @@
-import { isConfiguredBoundaryUrl } from './artifact-url-policy';
+import { isArtifactUrlAllowed, isConfiguredBoundaryUrl } from './artifact-url-policy';
 import { isConfiguredBytePlus, type PlatformConfig } from './config';
 import type {
   ArtifactDelivery,
@@ -11,6 +11,7 @@ import type {
 } from './contracts';
 import {
   PlatformAdapterError,
+  type CompleteArtifactInput,
   type CreateArtifactInput,
   type CreateJobInput,
   type PlatformAdapter,
@@ -227,17 +228,7 @@ async function fetchJson(url: string, init: RequestInit = {}): Promise<Record<st
 }
 
 function requiredUrl(value: unknown, baseUrl: string | undefined): string | undefined {
-  if (typeof value !== 'string' || !baseUrl) return undefined;
-  try {
-    const actual = new URL(value);
-    const expected = new URL(baseUrl);
-    return actual.protocol === 'https:' && actual.origin === expected.origin
-      && actual.pathname.startsWith(`${expected.pathname.replace(/\/$/, '')}/`)
-      ? value
-      : undefined;
-  } catch {
-    return undefined;
-  }
+  return typeof value === 'string' && isConfiguredBoundaryUrl(value, baseUrl) ? value : undefined;
 }
 
 function safeUploadHeaders(value: unknown): Record<string, string> | undefined {
@@ -329,13 +320,38 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
     };
   }
 
+  /**
+   * Advances a signed artifact upload from pending to a terminal state. The remote service
+   * must confirm the exact requested outcome atomically; any mismatch or unparsable response
+   * is treated as a remote failure so callers never assume readiness without confirmation.
+   */
+  async completeArtifact(input: CompleteArtifactInput): Promise<ArtifactRecord> {
+    this.ensureConfigured();
+    const base = this.config.artifactUploadBaseUrl as string;
+    const value = await fetchJson(`${base}/artifacts/${encodeURIComponent(input.artifactId)}/complete`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Request-Id': input.requestId,
+        'X-Idempotency-Key': `${input.artifactId}:${input.outcome}`,
+      },
+      body: JSON.stringify({ outcome: input.outcome }),
+    });
+    const artifact = sanitizeArtifact(value.artifact);
+    if (!artifact || artifact.artifactId !== input.artifactId || artifact.status !== input.outcome) {
+      throw publicRemoteError();
+    }
+    return artifact;
+  }
+
   async getArtifact(artifactId: string, requestId: string): Promise<ArtifactDelivery | null> {
     this.ensureConfigured();
     const base = this.config.artifactDeliveryBaseUrl as string;
     const value = await fetchJson(`${base}/artifacts/${encodeURIComponent(artifactId)}/download`, {
       headers: { 'X-Request-Id': requestId },
     });
-    const downloadUrl = requiredUrl(value.downloadUrl, this.config.artifactDeliveryBaseUrl);
+    const candidateUrl = requiredUrl(value.downloadUrl, this.config.artifactDeliveryBaseUrl);
+    const downloadUrl = candidateUrl && isArtifactUrlAllowed(candidateUrl, this.config) ? candidateUrl : undefined;
     if (!downloadUrl) return null;
     return {
       artifactId,

@@ -12,9 +12,14 @@ export function isFallbackUrl(value: string): boolean {
   return FALLBACK_PATH.test(value);
 }
 
-function isRawProviderUrl(value: URL): boolean {
-  const host = value.hostname.toLowerCase();
-  return host.includes('ark.') || host.endsWith('.bytepluses.com') || host.endsWith('.volces.com');
+export function isRawProviderHost(value: URL | string): boolean {
+  try {
+    const url = typeof value === 'string' ? new URL(value) : value;
+    const host = url.hostname.toLowerCase();
+    return host.includes('ark.') || host.endsWith('.bytepluses.com') || host.endsWith('.volces.com');
+  } catch {
+    return false;
+  }
 }
 
 export function isConfiguredBoundaryUrl(value: string, baseUrl: string | undefined): boolean {
@@ -24,7 +29,7 @@ export function isConfiguredBoundaryUrl(value: string, baseUrl: string | undefin
     const expected = new URL(baseUrl);
     return (
       actual.protocol === 'https:' &&
-      !isRawProviderUrl(actual) &&
+      !isRawProviderHost(actual) &&
       actual.origin === expected.origin &&
       actual.pathname.startsWith(`${expected.pathname.replace(/\/$/, '')}/`)
     );

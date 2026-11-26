@@ -1,3 +1,4 @@
+import { isRawProviderHost } from './artifact-url-policy';
 import type { PlatformMode } from './contracts';
 
 export interface PlatformConfig {
@@ -14,11 +15,12 @@ export interface PlatformConfigInput {
   env?: NodeJS.ProcessEnv;
 }
 
-function cleanUrl(value: string | undefined): string | undefined {
+function cleanUrl(value: string | undefined, options: { rejectProviderHost?: boolean } = {}): string | undefined {
   if (!value) return undefined;
   try {
     const parsed = new URL(value);
     if (parsed.protocol !== 'https:') return undefined;
+    if (options.rejectProviderHost && isRawProviderHost(parsed)) return undefined;
     return parsed.toString().replace(/\/$/, '');
   } catch {
     return undefined;
@@ -36,7 +38,7 @@ export function getPlatformConfig(input: PlatformConfigInput = {}): PlatformConf
 
   const controlPlaneBaseUrl = cleanUrl(env.BYTEPLUS_CONTROL_PLANE_BASE_URL);
   const artifactUploadBaseUrl = cleanUrl(env.BYTEPLUS_ARTIFACT_UPLOAD_BASE_URL);
-  const artifactDeliveryBaseUrl = cleanUrl(env.BYTEPLUS_ARTIFACT_DELIVERY_BASE_URL);
+  const artifactDeliveryBaseUrl = cleanUrl(env.BYTEPLUS_ARTIFACT_DELIVERY_BASE_URL, { rejectProviderHost: true });
   const region = env.BYTEPLUS_REGION?.trim();
   const missing: string[] = [];
   if (!controlPlaneBaseUrl) missing.push('BYTEPLUS_CONTROL_PLANE_BASE_URL');

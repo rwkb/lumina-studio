@@ -32,6 +32,12 @@ export interface DispatchJobInput {
   payload: Record<string, unknown>;
 }
 
+export interface CompleteArtifactInput {
+  artifactId: string;
+  requestId: string;
+  outcome: 'ready' | 'failed';
+}
+
 export interface PlatformAdapter {
   readonly config: PlatformConfig;
   createArtifact(input: CreateArtifactInput): Promise<ArtifactUploadEnvelope>;
@@ -40,6 +46,12 @@ export interface PlatformAdapter {
   createOrResumeJob(input: CreateJobInput): Promise<JobEnvelope>;
   dispatchJob?(input: DispatchJobInput): Promise<void>;
   updateJob?(job: JobRecord): Promise<void>;
+  /**
+   * Explicit, idempotent completion transition for a signed artifact upload. When present,
+   * the adapter must verify the remote record atomically advanced to the requested outcome
+   * before returning; callers treat an unconfirmed transition as upload failure.
+   */
+  completeArtifact?(input: CompleteArtifactInput): Promise<ArtifactRecord>;
 }
 
 export interface AdapterErrorShape {

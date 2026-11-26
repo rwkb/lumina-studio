@@ -107,6 +107,10 @@ async function publishBytes(
       });
       if (!response.ok) throw new Error('Artifact upload failed');
     }
+    if (adapter.completeArtifact) {
+      const completed = await adapter.completeArtifact({ artifactId: artifact.artifactId, requestId: job.requestId, outcome: 'ready' });
+      if (completed.status !== 'ready') throw new Error('Artifact completion was not confirmed');
+    }
     const delivery = await adapter.getArtifact(artifact.artifactId, job.requestId);
     const url = delivery?.downloadUrl && isArtifactUrlAllowed(delivery.downloadUrl, adapter.config)
       ? delivery.downloadUrl
@@ -118,6 +122,9 @@ async function publishBytes(
     return { artifact, url };
   } catch (error) {
     artifact.status = 'failed';
+    if (adapter.completeArtifact) {
+      await adapter.completeArtifact({ artifactId: artifact.artifactId, requestId: job.requestId, outcome: 'failed' }).catch(() => undefined);
+    }
     try {
       await persist(adapter, job);
     } catch {

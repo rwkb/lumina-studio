@@ -83,16 +83,32 @@ export async function uploadArtifactBytes(
     byteSize: media.bytes.byteLength,
   });
   if (!upload.uploadUrl) throw new Error('Artifact upload is unavailable');
-  const response = await fetch(upload.uploadUrl, {
-    method: 'PUT',
-    headers: upload.uploadHeaders,
-    body: media.bytes,
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!response.ok) throw new Error('Artifact upload failed');
+  let response: Response;
+  try {
+    response = await fetch(upload.uploadUrl, {
+      method: 'PUT',
+      headers: upload.uploadHeaders,
+      body: media.bytes,
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch (cause) {
+    if (adapter.completeArtifact) {
+      await adapter.completeArtifact({ artifactId: upload.artifact.artifactId, requestId, outcome: 'failed' }).catch(() => undefined);
+    }
+    throw cause instanceof Error ? cause : new Error('Artifact upload failed');
+  }
+  if (!response.ok) {
+    if (adapter.completeArtifact) {
+      await adapter.completeArtifact({ artifactId: upload.artifact.artifactId, requestId, outcome: 'failed' }).catch(() => undefined);
+    }
+    throw new Error('Artifact upload failed');
+  }
+  const completed = adapter.completeArtifact
+    ? await adapter.completeArtifact({ artifactId: upload.artifact.artifactId, requestId, outcome: 'ready' })
+    : { ...upload.artifact, status: 'ready' as const };
   const delivery = await adapter.getArtifact(upload.artifact.artifactId, requestId);
-  if (adapter.config.mode === 'byteplus' && (!delivery?.downloadUrl || !isArtifactUrlAllowed(delivery.downloadUrl, adapter.config))) {
+  if (adapter.config.mode === 'byteplus' && (completed.status !== 'ready' || !delivery?.downloadUrl || !isArtifactUrlAllowed(delivery.downloadUrl, adapter.config))) {
     throw new Error('Signed artifact delivery is unavailable');
   }
-  return { artifact: { ...upload.artifact, status: 'ready', byteSize: media.bytes.byteLength }, delivery };
+  return { artifact: { ...completed, byteSize: media.bytes.byteLength }, delivery };
 }

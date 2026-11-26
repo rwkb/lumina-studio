@@ -27,6 +27,19 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
+async function completeSourceArtifact(artifactId: string, outcome: 'ready' | 'failed'): Promise<boolean> {
+  try {
+    const response = await fetch(`/api/artifacts/${encodeURIComponent(artifactId)}/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ outcome }),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 async function uploadSourceArtifact(dataUrl: string, demoMode: boolean): Promise<string | undefined> {
   if (demoMode) return undefined;
   try {
@@ -48,7 +61,12 @@ async function uploadSourceArtifact(dataUrl: string, demoMode: boolean): Promise
       headers: envelope.uploadHeaders,
       body: blob,
     });
-    return upload.ok ? envelope.artifact.artifactId : undefined;
+    if (!upload.ok) {
+      await completeSourceArtifact(envelope.artifact.artifactId, 'failed');
+      return undefined;
+    }
+    const completed = await completeSourceArtifact(envelope.artifact.artifactId, 'ready');
+    return completed ? envelope.artifact.artifactId : undefined;
   } catch {
     return undefined;
   }

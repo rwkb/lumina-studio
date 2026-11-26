@@ -23,12 +23,13 @@ The configured adapter expects these server-side boundaries:
 - `GET {controlPlane}/jobs/{jobId}` returns the serializable job, stage, and artifact records.
 - `PATCH {controlPlane}/jobs/{jobId}` accepts worker stage transitions and the terminal result.
 - The artifact service creates signed private TOS upload contracts and resolves short-lived CDN delivery URLs.
+- `POST {artifactUpload}/artifacts/{artifactId}/complete` is an explicit, idempotent completion operation. The app adapter calls it with `outcome: 'ready'` after a successful signed PUT and `outcome: 'failed'` after a failed one, and treats any response that does not echo the same `artifactId` and `status` as a remote failure. This closes the seam where a signed PUT alone left the durable artifact record's transition unverified; the worker's subsequent `getArtifact` read never assumes readiness without this confirmation.
 
-The current app adapter requires explicit `BYTEPLUS_CONTROL_PLANE_BASE_URL`, `BYTEPLUS_ARTIFACT_UPLOAD_BASE_URL`, `BYTEPLUS_ARTIFACT_DELIVERY_BASE_URL`, and `BYTEPLUS_REGION` before it enters configured mode. Do not place credentials in browser code, job records, logs, or documentation. Existing direct ModelArk access remains server-only until an account test establishes whether an official SDK is appropriate.
+The current app adapter requires explicit `BYTEPLUS_CONTROL_PLANE_BASE_URL`, `BYTEPLUS_ARTIFACT_UPLOAD_BASE_URL`, `BYTEPLUS_ARTIFACT_DELIVERY_BASE_URL`, and `BYTEPLUS_REGION` before it enters configured mode. `BYTEPLUS_ARTIFACT_DELIVERY_BASE_URL` is rejected outright if it resolves to a raw ModelArk/Volces/BytePlus provider host; only every resolved delivery URL that also passes the shared configured artifact URL policy (`lib/platform/artifact-url-policy.ts`) is projected into a job or artifact response. Do not place credentials in browser code, job records, logs, or documentation. Existing direct ModelArk access remains server-only until an account test establishes whether an official SDK is appropriate.
 
 ## Local compatibility
 
-No-credential and demo mode select the local adapter without provider, FaaS, RDS, TOS, CDN, worker, or billing calls. The checked-in fallback JPEGs and MP4 remain in use. `app/generated/[filename]` and local FFmpeg output are restricted to local development compatibility. The persistence key `lumina-studio-wizard` and `STATE_VERSION=1` remain unchanged.
+No-credential and demo mode select the local adapter without provider, FaaS, RDS, TOS, CDN, worker, or billing calls. The checked-in fallback JPEGs and MP4 remain in use. `app/generated/[filename]` and local FFmpeg output are restricted to local development compatibility: the route itself now reads the platform config and fails closed whenever `BYTEPLUS_PLATFORM_MODE=byteplus` or `NODE_ENV` is not `development`, so a configured process can never serve an ephemeral local artifact even if a shared runtime left `FFMPEG_OUTPUT_DIR` set. The persistence key `lumina-studio-wizard` and `STATE_VERSION=1` remain unchanged.
 
 ## Exact checks before deployment
 
