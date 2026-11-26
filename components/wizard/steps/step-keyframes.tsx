@@ -146,6 +146,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
   const replaceKeyframe = useWizardStore((state) => state.replaceKeyframe);
   const toggleKeyframe = useWizardStore((state) => state.toggleKeyframe);
   const demoMode = useWizardStore((state) => state.demoMode);
+  const projectId = useWizardStore((state) => state.projectId);
   const setStageTelemetry = useWizardStore((state) => state.setStageTelemetry);
 
   const [isLoading, setIsLoading] = useState(keyframes.length === 0);
@@ -167,7 +168,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
           const response = await fetch('/api/generate-keyframes', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ product, script, demoMode }),
+            body: JSON.stringify({ product, script, demoMode, projectId }),
             signal: controller.signal,
           });
 
@@ -233,7 +234,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
         if (timeoutId) clearTimeout(timeoutId);
       };
     }
-  }, [demoMode, generationError, keyframes.length, onStatusChange, product, script, setKeyframes, setStageTelemetry]);
+  }, [demoMode, generationError, keyframes.length, onStatusChange, product, projectId, script, setKeyframes, setStageTelemetry]);
 
   const handleRegenerate = async (id: string) => {
     setRegeneratingId(id);
@@ -254,6 +255,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
           script,
           regenerateIndex: index,
           demoMode,
+          projectId,
         }),
       });
 

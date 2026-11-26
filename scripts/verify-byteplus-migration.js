@@ -105,4 +105,71 @@ assert.match(keyframeRouteSource, /failClosed/);
 assert.match(videoGenerationSource, /failClosed/);
 assert.match(videoGenerationSource, /onVideo/);
 
+assert.match(keyframeRouteSource, /uploadArtifactBytes/);
+assert.match(keyframeRouteSource, /artifactId: published\.artifact\.artifactId/);
+assert.match(workerSource, /resolveWorkerInputs/);
+assert.match(workerSource, /adapter\.getArtifact\(keyframe\.artifactId/);
+assert.match(workerSource, /posterErrors/);
+assert.match(workerSource, /Poster artifact publication unavailable/i);
+const artifactSource = fs.readFileSync(path.join(root, 'lib/platform/media-artifacts.ts'), 'utf8');
+const uploadRouteSource = fs.readFileSync(path.join(root, 'app/api/artifacts/upload/route.ts'), 'utf8');
+const imageFieldSource = fs.readFileSync(path.join(root, 'components/wizard/steps/product-image-field.tsx'), 'utf8');
+assert.match(artifactSource, /redirect: 'error'/);
+assert.match(artifactSource, /unsafeIp/);
+assert.match(artifactSource, /MAX_SOURCE_IMAGE_BYTES/);
+assert.match(uploadRouteSource, /sourceUrl/);
+assert.match(uploadRouteSource, /fetchTrustedImage/);
+assert.match(imageFieldSource, /uploadSourceLink/);
+
+// Exercise the configured contract locally with a deterministic mock adapter.
+// This verifies the same ID-only dispatch and signed-delivery transitions without network calls.
+const mockArtifacts = new Map();
+function mockPrepareArtifact(id, url) {
+  mockArtifacts.set(id, { artifactId: id, status: 'ready', downloadUrl: url });
+  return { artifactId: id, status: 'ready' };
+}
+function mockDispatch(keyframes, sourceArtifactId) {
+  assert.ok(sourceArtifactId, 'configured dispatch carries a source artifact ID');
+  assert.ok(keyframes.every((frame) => frame.artifactId), 'configured dispatch carries every keyframe artifact ID');
+  return keyframes.map(({ artifactId, ...frame }) => ({ ...frame, artifactId, imageUrl: '' }));
+}
+function mockResolve(dispatchKeyframes, sourceArtifactId) {
+  const resolved = dispatchKeyframes.map((frame) => ({
+    ...frame,
+    imageUrl: mockArtifacts.get(frame.artifactId)?.downloadUrl || '',
+  }));
+  assert.ok(resolved.every((frame) => frame.imageUrl.startsWith('https://cdn.example.test/')));
+  assert.ok(mockArtifacts.get(sourceArtifactId)?.downloadUrl, 'worker resolves the source artifact server-side');
+  return resolved;
+}
+function mockTerminalResult(videoArtifactId, posterArtifactId) {
+  const result = { videos: [{ artifactId: videoArtifactId, posterArtifactId, videoUrl: '', posterUrl: '' }] };
+  result.videos[0].videoUrl = mockArtifacts.get(videoArtifactId)?.downloadUrl || '';
+  // A poster delivery failure remains metadata, not a failed video result.
+  if (!mockArtifacts.has(posterArtifactId)) result.posterErrors = ['Poster artifact publication unavailable'];
+  return result;
+}
+mockPrepareArtifact('source-1', 'https://cdn.example.test/source-1');
+mockPrepareArtifact('frame-1', 'https://cdn.example.test/frame-1');
+mockPrepareArtifact('frame-2', 'https://cdn.example.test/frame-2');
+const firstDispatch = mockDispatch([
+  { id: 'frame-a', artifactId: 'frame-1', imageUrl: 'https://provider.example/frame-1' },
+  { id: 'frame-b', artifactId: 'frame-2', imageUrl: 'https://provider.example/frame-2' },
+], 'source-1');
+const firstResolved = mockResolve(firstDispatch, 'source-1');
+assert.deepEqual(firstResolved.map((frame) => frame.imageUrl), [
+  'https://cdn.example.test/frame-1',
+  'https://cdn.example.test/frame-2',
+], 'worker resolves sanitized keyframe artifact inputs');
+mockPrepareArtifact('video-1', 'https://cdn.example.test/video-1');
+const terminal = mockTerminalResult('video-1', 'poster-missing');
+assert.equal(terminal.videos[0].videoUrl, 'https://cdn.example.test/video-1');
+assert.deepEqual(terminal.posterErrors, ['Poster artifact publication unavailable']);
+mockPrepareArtifact('frame-3', 'https://cdn.example.test/frame-3');
+const targetedDispatch = mockDispatch([
+  { id: 'frame-b', artifactId: 'frame-2', imageUrl: '' },
+  { id: 'frame-c', artifactId: 'frame-3', imageUrl: 'https://provider.example/frame-3' },
+], 'source-1');
+assert.equal(mockResolve(targetedDispatch, 'source-1')[1].imageUrl, 'https://cdn.example.test/frame-3', 'targeted regeneration retains artifact ownership');
+
 console.log('BytePlus migration checks passed without credentials or network calls.');

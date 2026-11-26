@@ -16,6 +16,7 @@ export interface SeedReelVideoJobInput {
   script: VideoScript;
   duration?: number;
   resolution?: string;
+  sourceArtifactId?: string;
 }
 
 function now(): string {
@@ -202,6 +203,31 @@ async function publishProviderPoster(
   return published.url ? { url: published.url, artifactId: published.artifact.artifactId } : null;
 }
 
+async function resolveWorkerInputs(
+  adapter: PlatformAdapter,
+  input: SeedReelVideoJobInput,
+  requestId: string,
+): Promise<{ keyframes: Keyframe[]; product: ProductDraft }> {
+  if (adapter.config.mode !== 'byteplus') return { keyframes: input.keyframes, product: input.product };
+  const keyframes = await Promise.all(input.keyframes.map(async (keyframe) => {
+    if (!keyframe.artifactId) throw new Error('Keyframe artifact reference is missing');
+    const delivery = await adapter.getArtifact(keyframe.artifactId, requestId);
+    if (!delivery?.downloadUrl || !isArtifactUrlAllowed(delivery.downloadUrl, adapter.config)) {
+      throw new Error('Keyframe artifact delivery is unavailable');
+    }
+    return { ...keyframe, imageUrl: delivery.downloadUrl };
+  }));
+  if (input.product.imageUrl && !input.sourceArtifactId) {
+    throw new Error('Source image artifact reference is missing');
+  }
+  if (!input.sourceArtifactId) return { keyframes, product: { ...input.product, imageUrl: null } };
+  const source = await adapter.getArtifact(input.sourceArtifactId, requestId);
+  if (!source?.downloadUrl || !isArtifactUrlAllowed(source.downloadUrl, adapter.config)) {
+    throw new Error('Source image artifact delivery is unavailable');
+  }
+  return { keyframes, product: { ...input.product, imageUrl: source.downloadUrl } };
+}
+
 export async function runSeedReelVideoJob(
   adapter: PlatformAdapter,
   job: JobRecord,
@@ -215,9 +241,10 @@ export async function runSeedReelVideoJob(
   await persist(adapter, job);
 
   try {
+    const resolvedInput = await resolveWorkerInputs(adapter, input, job.requestId);
     const duration = input.duration || Number.parseInt(input.product.duration, 10) || 30;
     const resolution = input.resolution || '9:16_720p';
-    const generated = await generateVideos(input.keyframes, input.product, input.script, {
+    const generated = await generateVideos(resolvedInput.keyframes, resolvedInput.product, input.script, {
       duration,
       resolution,
       demoMode: !configured,
@@ -248,13 +275,21 @@ export async function runSeedReelVideoJob(
     });
     const resultVideos: JobVideoResult['videos'] = [];
     const playbackVideos: GeneratedVideo[] = [];
+    const posterErrors: string[] = [];
 
     for (const video of generated) {
       if (configured && video.status !== 'success') throw new Error(video.error || 'Video provider failed');
       const published = await publishProviderVideo(adapter, job, video);
       artifactIds.push(published.artifactId);
-      const poster = configured ? await publishProviderPoster(adapter, job, video) : null;
-      if (poster) artifactIds.push(poster.artifactId);
+      let poster: { url: string; artifactId: string } | null = null;
+      if (configured) {
+        try {
+          poster = await publishProviderPoster(adapter, job, video);
+          if (poster) artifactIds.push(poster.artifactId);
+        } catch {
+          posterErrors.push(`${video.id}: Poster artifact publication unavailable`);
+        }
+      }
       playbackVideos.push({ ...video, videoUrl: published.videoUrl, posterUrl: poster?.url || video.posterUrl });
       resultVideos.push(safeVideo(video, published.videoUrl, published.artifactId, configured, poster?.url || '', poster?.artifactId));
       stage(job, 'video', 'running', {
@@ -304,6 +339,7 @@ export async function runSeedReelVideoJob(
     const { outputBytes: _outputBytes, ...assemblyRecord } = assembly;
     job.result = {
       videos: resultVideos,
+      ...(posterErrors.length > 0 ? { posterErrors } : {}),
       assembly: { ...assemblyRecord, videoUrl: configured ? null : assemblyUrl, ...(assemblyArtifactId ? { artifactId: assemblyArtifactId } : {}) },
       generation: { duration, resolution },
     };

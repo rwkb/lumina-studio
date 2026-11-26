@@ -52,6 +52,28 @@ async function uploadSourceArtifact(dataUrl: string): Promise<string | undefined
   }
 }
 
+async function uploadSourceLink(sourceUrl: string): Promise<{ artifactId?: string; configured: boolean; error?: string }> {
+  try {
+    const response = await fetch('/api/artifacts/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'source-image', sourceUrl }),
+    });
+    const envelope = await response.json().catch(() => ({})) as {
+      source?: string;
+      artifact?: { artifactId?: string };
+      error?: string;
+    };
+    if (envelope.source !== 'byteplus') return { configured: false };
+    if (!response.ok || !envelope.artifact?.artifactId) {
+      return { configured: true, error: envelope.error || 'The image link could not be uploaded for BytePlus.' };
+    }
+    return { configured: true, artifactId: envelope.artifact.artifactId };
+  } catch {
+    return { configured: false };
+  }
+}
+
 export function ProductImageField({ imageUrl, onChange, onClear }: ProductImageFieldProps) {
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,16 +108,26 @@ export function ProductImageField({ imageUrl, onChange, onClear }: ProductImageF
     },
   });
 
-  const handleUseLink = () => {
+  const handleUseLink = async () => {
     const trimmed = linkDraft.trim();
     if (!isHttpUrl(trimmed)) {
       setError('Please paste a full web address that starts with https://');
       return;
     }
     setError(null);
-    setPreviewFailed(false);
-    onChange(trimmed, 'url');
-    setLinkDraft('');
+    setIsProcessing(true);
+    try {
+      const uploaded = await uploadSourceLink(trimmed);
+      if (uploaded.error) {
+        setError(uploaded.error);
+        return;
+      }
+      setPreviewFailed(false);
+      onChange(trimmed, 'url', uploaded.artifactId);
+      setLinkDraft('');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const handleClear = () => {
@@ -197,7 +229,7 @@ export function ProductImageField({ imageUrl, onChange, onClear }: ProductImageF
           <Button
             variant="outline"
             onClick={handleUseLink}
-            disabled={!linkDraft.trim()}
+            disabled={!linkDraft.trim() || isProcessing}
             className="h-11 rounded-xl px-5"
           >
             Use link

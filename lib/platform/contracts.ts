@@ -68,6 +68,7 @@ export interface JobVideoResult {
     artifactId?: string;
     posterArtifactId?: string;
   }>;
+  posterErrors?: string[];
   assembly?: {
     artifactId?: string;
     videoUrl?: string | null;
