@@ -6,12 +6,15 @@ import {
   regenerateKeyframe,
 } from '@/lib/wizard/api/keyframe-generation';
 import { KEYFRAME_LABELS, type ProductDraft, type VideoScript } from '@/lib/wizard/types';
+import { getPlatformConfig, isConfiguredBytePlus } from '@/lib/platform/config';
+import { errorResponse } from '@/lib/platform/http';
 
 export const maxDuration = 180;
 
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
   const requestId = crypto.randomUUID();
+  let configured = false;
 
   try {
     const body = await request.json();
@@ -34,6 +37,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const config = getPlatformConfig({ demoMode });
+    configured = config.mode === 'byteplus';
+    if (configured && (!isConfiguredBytePlus(config) || !process.env.ARK_API_KEY)) {
+      return errorResponse(requestId, startedAt, config.configurationError || 'BytePlus keyframe generation is unavailable', 503);
+    }
     const isTargeted = regenerateIndex !== undefined;
     if (isTargeted && (!Number.isInteger(regenerateIndex) || regenerateIndex < 0 || regenerateIndex >= KEYFRAME_LABELS.length)) {
       return NextResponse.json(
@@ -43,8 +51,8 @@ export async function POST(request: NextRequest) {
     }
 
     const result = isTargeted
-      ? await regenerateKeyframe(product, script, regenerateIndex as number, { demoMode })
-      : await generateKeyframes(product, script, { demoMode });
+      ? await regenerateKeyframe(product, script, regenerateIndex as number, { demoMode, failClosed: configured })
+      : await generateKeyframes(product, script, { demoMode, failClosed: configured });
     const elapsedMs = Date.now() - startedAt;
     const metadata = {
       source: result.source,
@@ -72,8 +80,8 @@ export async function POST(request: NextRequest) {
     });
   } catch {
     return NextResponse.json(
-      { source: 'fallback', status: 'error', error: 'Failed to generate keyframes', requestId, elapsedMs: Date.now() - startedAt },
-      { status: 500 },
+      { source: configured ? 'byteplus' : 'fallback', status: 'error', error: configured ? 'Keyframe generation failed in configured BytePlus mode' : 'Failed to generate keyframes', requestId, elapsedMs: Date.now() - startedAt, metadata: { source: configured ? 'byteplus' : 'fallback', status: 'error', requestId } },
+      { status: configured ? 503 : 500 },
     );
   }
 }

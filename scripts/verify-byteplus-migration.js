@@ -59,6 +59,13 @@ assert.equal(allowedArtifactUrl('/fallbacks/sample-video.mp4', 'byteplus', 'http
 assert.equal(allowedArtifactUrl('data:video/mp4;base64,AA==', 'byteplus', 'https://cdn.example.test/artifacts'), false, 'data URL is rejected');
 assert.equal(allowedArtifactUrl('https://ark.ap-southeast.bytepluses.com/video.mp4', 'byteplus', 'https://ark.ap-southeast.bytepluses.com'), false, 'raw provider delivery base is rejected');
 assert.equal(allowedArtifactUrl('https://cdn.example.test/artifacts/video.mp4', 'byteplus', 'https://cdn.example.test/artifacts'), true, 'configured signed delivery URL is allowed');
+assert.equal(allowedArtifactUrl('http://cdn.example.test/artifacts/video.mp4', 'byteplus', 'http://cdn.example.test/artifacts'), false, 'HTTP delivery URL is rejected');
+
+const configSource = fs.readFileSync(path.join(root, 'lib/platform/config.ts'), 'utf8');
+const adapterSource = fs.readFileSync(path.join(root, 'lib/platform/byteplus-adapter.ts'), 'utf8');
+assert.match(configSource, /parsed\.protocol !== 'https:'/);
+assert.match(adapterSource, /projectJobResult/);
+assert.match(adapterSource, /videoUrl: video\.artifactId/);
 
 const routeSource = fs.readFileSync(path.join(root, 'app/api/generate-video/route.ts'), 'utf8');
 const workerSource = fs.readFileSync(path.join(root, 'lib/platform/worker/video-job.ts'), 'utf8');
@@ -67,7 +74,20 @@ assert.match(routeSource, /dispatchJob/);
 assert.match(routeSource, /status: 202/);
 assert.match(workerSource, /runSeedReelVideoJob/);
 assert.match(workerSource, /isArtifactUrlAllowed/);
+assert.match(workerSource, /providerResponse/);
+assert.match(workerSource, /outputBytes/);
+assert.match(workerSource, /onVideo/);
 assert.match(clientSource, /statusUrl/);
 assert.match(clientSource, /attempt < 60/);
+assert.match(clientSource, /reject\(new DOMException/);
+assert.match(clientSource, /configuredMode\.current/);
+assert.match(clientSource, /setGeneratedVideos\(\[\]\)/);
+const scriptRouteSource = fs.readFileSync(path.join(root, 'app/api/generate-script/route.ts'), 'utf8');
+const keyframeRouteSource = fs.readFileSync(path.join(root, 'app/api/generate-keyframes/route.ts'), 'utf8');
+const videoGenerationSource = fs.readFileSync(path.join(root, 'lib/wizard/api/video-generation.ts'), 'utf8');
+assert.match(scriptRouteSource, /isConfiguredBytePlus/);
+assert.match(keyframeRouteSource, /failClosed/);
+assert.match(videoGenerationSource, /failClosed/);
+assert.match(videoGenerationSource, /onVideo/);
 
 console.log('BytePlus migration checks passed without credentials or network calls.');

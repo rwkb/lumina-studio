@@ -134,15 +134,17 @@ The JSON fields must be hook, body, cta, voiceover, seedancePrompt, caption, and
 export async function generateScript(
   product: ProductDraft,
   variant = 0,
-  options?: { demoMode?: boolean },
+  options?: { demoMode?: boolean; failClosed?: boolean },
 ): Promise<VideoScript> {
-  const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !process.env.ARK_API_KEY;
+  const failClosed = options?.failClosed === true;
+  const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || (!failClosed && !process.env.ARK_API_KEY);
   if (demoMode) return fallbackScript(product, variant, 'Demo/fallback mode enabled', { elapsedMs: 0 });
 
   try {
     const generated = await generateTextWithMetadata(buildPrompt(product, variant), SYSTEM_PROMPT);
     const parsed = parseJsonResponse(generated.text);
     if (!isValidScript(parsed)) {
+      if (failClosed) throw new Error('Provider returned an incomplete script');
       return fallbackScript(product, variant, 'Provider returned an incomplete script', generated);
     }
 
@@ -156,6 +158,7 @@ export async function generateScript(
       hashtags: parsed.hashtags.trim(),
     };
     if (!isValidScript(cleaned)) {
+      if (failClosed) throw new Error('Provider script content was empty after cleanup');
       return fallbackScript(product, variant, 'Provider script content was empty after cleanup', generated);
     }
 
@@ -167,6 +170,7 @@ export async function generateScript(
       elapsedMs: generated.elapsedMs,
     };
   } catch (error) {
+    if (failClosed) throw error;
     return fallbackScript(product, variant, publicError(error), errorMetadata(error));
   }
 }

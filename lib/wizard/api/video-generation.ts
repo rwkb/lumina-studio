@@ -9,6 +9,8 @@ interface VideoGenerationOptions {
   duration?: number;
   resolution?: string;
   totalDeadlineMs?: number;
+  failClosed?: boolean;
+  onVideo?: (video: GeneratedVideo, index: number) => void | Promise<void>;
 }
 
 const DEFAULT_TOTAL_DEADLINE_MS = 140_000;
@@ -38,6 +40,28 @@ function errorMetadata(error: unknown): { requestId?: string; taskId?: string; e
     };
   }
   return {};
+}
+
+function scenePrompt(
+  keyframe: Keyframe,
+  product: ProductDraft,
+  script: VideoScript,
+  index: number,
+  total: number,
+  keyframes: Keyframe[],
+): string {
+  const previous = index > 0 ? keyframes[index - 1].label : 'opening frame';
+  const next = index < total - 1 ? keyframes[index + 1].label : 'closing frame';
+  const direction =
+    script.seedancePrompt ||
+    `Create an engaging ${product.platform} video for ${product.name}. ${script.body}`;
+  return [
+    `Scene ${index + 1} of ${total}: ${keyframe.label}.`,
+    `Previous scene: ${previous}. Next scene: ${next}.`,
+    'Continue the same product, packaging, color, and identity as one ordered marketing sequence.',
+    `Product: ${product.name}. Style: ${product.style}. Platform: ${product.platform}.`,
+    `Direction: ${direction}`,
+  ].join(' ');
 }
 
 function fallbackVideo(
@@ -75,7 +99,6 @@ export async function generateVideos(
 ): Promise<GeneratedVideo[]> {
   if (keyframes.length === 0) throw new Error('No keyframes provided');
 
-  const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !process.env.ARK_API_KEY;
   const duration = options?.duration || durationInSeconds(product.duration);
   const resolution = options?.resolution || '9:16_720p';
   const totalDeadlineMs = Math.min(
@@ -83,8 +106,13 @@ export async function generateVideos(
     DEFAULT_TOTAL_DEADLINE_MS,
   );
   const orchestrationStartedAt = Date.now();
+  const failClosed = options?.failClosed === true;
+  const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || (!failClosed && !process.env.ARK_API_KEY);
   const videos: GeneratedVideo[] = [];
-
+  const appendVideo = async (video: GeneratedVideo, index = videos.length) => {
+    videos.push(video);
+    await options?.onVideo?.(video, index);
+  };
   for (let index = 0; index < keyframes.length; index++) {
     const keyframe = keyframes[index];
     const startedAt = Date.now();
@@ -96,7 +124,8 @@ export async function generateVideos(
     );
 
     if (clipDeadlineMs < 1_000) {
-      videos.push(
+      if (failClosed) throw new Error('Video generation budget exhausted before this clip started');
+      await appendVideo(
         fallbackVideo(
           keyframe,
           product,
@@ -109,7 +138,7 @@ export async function generateVideos(
       continue;
     }
     if (demoMode) {
-      videos.push(
+      await appendVideo(
         fallbackVideo(keyframe, product, script, 'Demo/fallback mode enabled', {
           elapsedMs: Date.now() - startedAt,
         }, index),
@@ -119,14 +148,12 @@ export async function generateVideos(
 
     try {
       const generated = await generateVideoFromImage(keyframe.imageUrl, {
-        prompt:
-          script.seedancePrompt ||
-          `Create an engaging ${product.platform} video for ${product.name}. ${script.body}`,
+        prompt: scenePrompt(keyframe, product, script, index, keyframes.length, keyframes),
         duration,
         resolution,
         deadlineMs: clipDeadlineMs,
       });
-      videos.push({
+      await appendVideo({
         id: `video-${Date.now()}-${index}`,
         videoUrl: generated.videoUrl,
         posterUrl: keyframe.imageUrl,
@@ -142,7 +169,8 @@ export async function generateVideos(
         elapsedMs: generated.elapsedMs,
       });
     } catch (error) {
-      videos.push(
+      if (failClosed) throw error;
+      await appendVideo(
         fallbackVideo(
           keyframe,
           product,
@@ -177,7 +205,7 @@ export async function regenerateVideo(
 
   try {
     const generated = await generateVideoFromImage(keyframe.imageUrl, {
-      prompt: `${script.seedancePrompt} (variant ${variant + 1})`,
+      prompt: `${scenePrompt(keyframe, product, script, 0, 1, [keyframe])} Variant ${variant + 1}.`,
       duration,
       resolution,
     });

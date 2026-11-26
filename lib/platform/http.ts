@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 
-export const MAX_PLATFORM_BODY_BYTES = 64 * 1024;
+export const MAX_PLATFORM_BODY_BYTES = 512 * 1024;
 
 export async function readBoundedJson(request: Request): Promise<Record<string, unknown>> {
   const bytes = await request.arrayBuffer();

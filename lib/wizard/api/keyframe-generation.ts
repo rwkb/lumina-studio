@@ -85,10 +85,11 @@ function resultMetadata(
 export async function generateKeyframes(
   product: ProductDraft,
   script: VideoScript,
-  options?: { demoMode?: boolean },
+  options?: { demoMode?: boolean; failClosed?: boolean },
 ): Promise<KeyframeGenerationResult> {
+  const failClosed = options?.failClosed === true;
   const startedAt = Date.now();
-  const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !process.env.ARK_API_KEY;
+  const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || (!failClosed && !process.env.ARK_API_KEY);
   if (demoMode) {
     return resultMetadata(
       FALLBACK_KEYFRAMES.map((frame, index) => fallbackFrame(index, 'Demo/fallback mode enabled')),
@@ -124,6 +125,7 @@ export async function generateKeyframes(
       });
       successCount++;
     } catch (error) {
+      if (failClosed) throw error;
       const message = publicError(error);
       errorDetails.push(`[${label}] ${message}`);
       keyframes.push(fallbackFrame(index, message, {
@@ -141,11 +143,12 @@ export async function regenerateKeyframe(
   product: ProductDraft,
   script: VideoScript,
   index: number,
-  options?: { demoMode?: boolean },
+  options?: { demoMode?: boolean; failClosed?: boolean },
 ): Promise<KeyframeGenerationResult> {
   const startedAt = Date.now();
+  const failClosed = options?.failClosed === true;
   const label = KEYFRAME_LABELS[index];
-  const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !process.env.ARK_API_KEY;
+  const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || (!failClosed && !process.env.ARK_API_KEY);
   if (demoMode) {
     return resultMetadata(
       [fallbackFrame(index, 'Demo/fallback mode enabled')],
@@ -178,6 +181,7 @@ export async function regenerateKeyframe(
       startedAt,
     );
   } catch (error) {
+    if (failClosed) throw error;
     const message = publicError(error);
     return resultMetadata([fallbackFrame(index, message, errorMetadata(error))], 0, [message], startedAt);
   }

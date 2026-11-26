@@ -2,6 +2,8 @@
 
 import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
+import { FALLBACK_VIDEO_URL } from './fallback-data';
+import { isStaleGeneratedUrl } from './media-url';
 import type {
   GeneratedVideo,
   Keyframe,
@@ -200,6 +202,32 @@ export const useWizardStore = create<WizardState>()(
         artifacts: state.artifacts,
         telemetry: state.telemetry,
       }),
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<WizardState> | undefined;
+        const videos: GeneratedVideo[] = saved?.generatedVideos ?? current.generatedVideos;
+        return {
+          ...current,
+          ...saved,
+          generatedVideos: videos.map((video): GeneratedVideo =>
+            isStaleGeneratedUrl(video.videoUrl)
+              ? video.source === 'byteplus'
+                ? {
+                    ...video,
+                    videoUrl: '',
+                    status: 'error',
+                    error: 'Stored BytePlus artifact URL is no longer valid',
+                  }
+                : {
+                    ...video,
+                    videoUrl: FALLBACK_VIDEO_URL,
+                    source: 'fallback',
+                    status: 'fallback',
+                    error: 'Stored assembly URL is no longer served',
+                  }
+              : video,
+          ),
+        };
+      },
       onRehydrateStorage: () => (state, error) => {
         // Handle hydration errors gracefully
         if (error) {
@@ -211,6 +239,7 @@ export const useWizardStore = create<WizardState>()(
           console.warn('State version mismatch detected, state will be reset');
           // Force reset through the store - this will be handled by the storage wrapper
         }
+
       },
     },
   ),

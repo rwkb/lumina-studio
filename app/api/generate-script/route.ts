@@ -2,6 +2,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { generateScript } from '@/lib/wizard/api/script-generation';
+import { getPlatformConfig, isConfiguredBytePlus } from '@/lib/platform/config';
+import { errorResponse } from '@/lib/platform/http';
 import type { ProductDraft } from '@/lib/wizard/types';
 
 export const maxDuration = 60;
@@ -9,6 +11,7 @@ export const maxDuration = 60;
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
   const requestId = crypto.randomUUID();
+  let configured = false;
 
   try {
     const body = await request.json();
@@ -25,7 +28,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const script = await generateScript(product, variant, { demoMode });
+    const config = getPlatformConfig({ demoMode });
+    configured = config.mode === 'byteplus';
+    if (config.mode === 'byteplus' && (!isConfiguredBytePlus(config) || !process.env.ARK_API_KEY)) {
+      return errorResponse(requestId, startedAt, config.configurationError || 'BytePlus script generation is unavailable', 503);
+    }
+    const script = await generateScript(product, variant, { demoMode, failClosed: config.mode === 'byteplus' });
     const elapsedMs = Date.now() - startedAt;
     const providerRequestId = script.requestId;
     const responseScript = {
@@ -54,8 +62,8 @@ export async function POST(request: NextRequest) {
     });
   } catch {
     return NextResponse.json(
-      { source: 'fallback', status: 'error', error: 'Failed to generate script', requestId, elapsedMs: Date.now() - startedAt },
-      { status: 500 },
+      { source: configured ? 'byteplus' : 'fallback', status: 'error', error: configured ? 'Script generation failed in configured BytePlus mode' : 'Failed to generate script', requestId, elapsedMs: Date.now() - startedAt, metadata: { source: configured ? 'byteplus' : 'fallback', status: 'error', requestId } },
+      { status: configured ? 503 : 500 },
     );
   }
 }

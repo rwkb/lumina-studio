@@ -66,8 +66,13 @@ export interface JobVideoResult {
     taskId?: string;
     elapsedMs?: number;
     artifactId?: string;
+    posterArtifactId?: string;
   }>;
-  assembly?: Record<string, unknown>;
+  assembly?: {
+    artifactId?: string;
+    videoUrl?: string | null;
+    [key: string]: unknown;
+  };
   generation?: { duration: number; resolution: string };
 }
 

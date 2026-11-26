@@ -7,6 +7,7 @@ import { generateVideos } from '@/lib/wizard/api/video-generation';
 import { getPlatformAdapter } from '@/lib/platform';
 import { isAdapterError } from '@/lib/platform/adapters';
 import { getPlatformConfig, isConfiguredBytePlus } from '@/lib/platform/config';
+import { boundedNumber, boundedString, errorResponse, readBoundedJson } from '@/lib/platform/http';
 import { stageUrl } from '@/lib/platform/adapters';
 import type { Keyframe, ProductDraft, VideoScript } from '@/lib/wizard/types';
 
@@ -34,12 +35,40 @@ function idempotencyKey(body: {
     .digest('hex');
 }
 
+function validGenerationInput(
+  keyframes: unknown,
+  product: unknown,
+  script: unknown,
+): keyframes is Keyframe[] {
+  if (!Array.isArray(keyframes) || keyframes.length < 1 || keyframes.length > 4) return false;
+  if (!product || typeof product !== 'object' || !script || typeof script !== 'object') return false;
+  const productRecord = product as Record<string, unknown>;
+  const scriptRecord = script as Record<string, unknown>;
+  if (!boundedString(productRecord.name, 200) || !boundedString(productRecord.description, 4_000)) return false;
+  if (productRecord.brandNotes !== undefined && typeof productRecord.brandNotes !== 'string' || typeof productRecord.imageUrl === 'string' && productRecord.imageUrl.length > 8_192) return false;
+  const scriptFields = ['hook', 'body', 'cta', 'voiceover', 'seedancePrompt', 'caption', 'hashtags'];
+  if (!scriptFields.every((field) => boundedString(scriptRecord[field], 8_000))) return false;
+  return keyframes.every((keyframe) => {
+    if (!keyframe || typeof keyframe !== 'object') return false;
+    const record = keyframe as Record<string, unknown>;
+    return Boolean(boundedString(record.id, 128) && boundedString(record.label, 100) && boundedString(record.imageUrl, 8_192));
+  });
+}
+
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
   const requestId = crypto.randomUUID();
+  let body: Record<string, unknown>;
+  try {
+    body = await readBoundedJson(request);
+  } catch (error) {
+    return NextResponse.json(
+      { source: 'fallback', status: 'error', error: error instanceof Error ? error.message : 'Request body is invalid', requestId, elapsedMs: Date.now() - startedAt },
+      { status: 400 },
+    );
+  }
 
   try {
-    const body = await request.json();
     const {
       keyframes,
       product,
@@ -50,9 +79,9 @@ export async function POST(request: NextRequest) {
       projectId,
       sourceArtifactId,
     } = body as {
-      keyframes?: Keyframe[];
-      product?: ProductDraft;
-      script?: VideoScript;
+      keyframes: Keyframe[];
+      product: ProductDraft;
+      script: VideoScript;
       demoMode?: boolean;
       duration?: number;
       resolution?: string;
@@ -60,45 +89,42 @@ export async function POST(request: NextRequest) {
       sourceArtifactId?: string;
     };
 
-    if (!keyframes || keyframes.length === 0) {
+    if (!validGenerationInput(keyframes, product, script)) {
       return NextResponse.json(
-        { source: 'fallback', status: 'error', error: 'At least one keyframe is required', requestId, elapsedMs: Date.now() - startedAt },
+        { source: 'fallback', status: 'error', error: 'A bounded product, script, and one to four keyframes are required', requestId, elapsedMs: Date.now() - startedAt },
         { status: 400 },
       );
     }
 
-    if (!product || !script) {
-      return NextResponse.json(
-        { source: 'fallback', status: 'error', error: 'Product and script are required', requestId, elapsedMs: Date.now() - startedAt },
-        { status: 400 },
-      );
-    }
-
-    const config = getPlatformConfig({ demoMode });
+    const config = getPlatformConfig({ demoMode: demoMode === true });
     const adapter = getPlatformAdapter(config);
+    const boundedDuration = boundedNumber(duration, 60);
+    const boundedResolution = boundedString(resolution, 32);
+    const boundedProjectId = boundedString(projectId, 128);
+    const boundedSourceArtifactId = boundedString(sourceArtifactId, 128);
     if (config.mode === 'byteplus') {
-      if (!isConfiguredBytePlus(config) || !adapter.dispatchJob) {
-        return NextResponse.json(
-          { source: 'byteplus', status: 'error', error: config.configurationError || 'BytePlus asynchronous job dispatch is unavailable', requestId, elapsedMs: Date.now() - startedAt },
-          { status: 503 },
-        );
+      if (!isConfiguredBytePlus(config) || !adapter.dispatchJob || !process.env.ARK_API_KEY) {
+        return errorResponse(requestId, startedAt, config.configurationError || 'BytePlus asynchronous job dispatch is unavailable', 503);
+      }
+      if (!boundedSourceArtifactId && keyframes.some((keyframe) => keyframe.imageUrl.startsWith('data:'))) {
+        return errorResponse(requestId, startedAt, 'Configured BytePlus jobs require a source artifact reference', 400);
       }
 
       const job = await adapter.createOrResumeJob({
-        projectId,
+        projectId: boundedProjectId,
         type: 'video',
         requestId,
-        idempotencyKey: idempotencyKey({ keyframes, product, script, duration, resolution, sourceArtifactId }),
+        idempotencyKey: idempotencyKey({ keyframes, product, script, duration: boundedDuration, resolution: boundedResolution, sourceArtifactId: boundedSourceArtifactId }),
         metadata: {
-          duration: duration || Number.parseInt(product.duration, 10) || 30,
-          resolution: resolution || '9:16_720p',
+          duration: boundedDuration || Number.parseInt(product.duration, 10) || 30,
+          resolution: boundedResolution || '9:16_720p',
           keyframeCount: keyframes.length,
         },
       });
       if (job.status === 'queued' && job.job.result === undefined) {
         await adapter.dispatchJob({
           jobId: job.jobId,
-          payload: { keyframes, product, script, duration, resolution, sourceArtifactId },
+          payload: { keyframes, product, script, duration: boundedDuration, resolution: boundedResolution, sourceArtifactId: boundedSourceArtifactId },
         });
       }
       const statusUrl = stageUrl(request.url, job.jobId);
@@ -115,8 +141,8 @@ export async function POST(request: NextRequest) {
           metadata: {
             adapter: 'byteplus',
             asynchronous: true,
-            sourceArtifactId,
-            generation: { duration: duration || Number.parseInt(product.duration, 10) || 30, resolution: resolution || '9:16_720p' },
+            sourceArtifactId: boundedSourceArtifactId,
+            generation: { duration: boundedDuration || Number.parseInt(product.duration, 10) || 30, resolution: boundedResolution || '9:16_720p' },
           },
         },
         { status: 202 },
@@ -125,9 +151,9 @@ export async function POST(request: NextRequest) {
 
     // Demo/local mode intentionally retains the existing immediate compatibility response.
     const videos = await generateVideos(keyframes, product, script, {
-      demoMode: config.mode === 'demo' || config.mode === 'local' && (demoMode || !process.env.ARK_API_KEY),
-      duration,
-      resolution,
+      demoMode: config.mode === 'demo' || config.mode === 'local' && (demoMode === true || !process.env.ARK_API_KEY),
+      duration: boundedDuration,
+      resolution: boundedResolution,
       totalDeadlineMs: VIDEO_GENERATION_BUDGET_MS,
     });
     const successfulCount = videos.filter((video) => video.status === 'success').length;
@@ -138,8 +164,8 @@ export async function POST(request: NextRequest) {
         ? 'partial'
         : 'fallback';
     const elapsedMs = Date.now() - startedAt;
-    const requestedDuration = duration || Number.parseInt(product.duration, 10) || 30;
-    const requestedResolution = resolution || '9:16_720p';
+    const requestedDuration = boundedDuration || Number.parseInt(product.duration, 10) || 30;
+    const requestedResolution = boundedResolution || '9:16_720p';
     const assembly = await assembleVideos(videos, {
       requestId,
       deadlineMs: ASSEMBLY_BUDGET_MS,

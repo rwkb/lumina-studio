@@ -1,3 +1,5 @@
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import { assembleVideos } from '@/lib/wizard/api/assembly';
 import { generateVideos } from '@/lib/wizard/api/video-generation';
 import type { GeneratedVideo, Keyframe, ProductDraft, VideoScript } from '@/lib/wizard/types';
@@ -47,13 +49,20 @@ async function persist(adapter: PlatformAdapter, job: JobRecord): Promise<void> 
   if (adapter.updateJob) await adapter.updateJob(job);
 }
 
-function safeVideo(video: GeneratedVideo, videoUrl: string, artifactId?: string, configured = false, posterUrl = ''): JobVideoResult['videos'][number] {
+function safeVideo(
+  video: GeneratedVideo,
+  videoUrl: string,
+  artifactId?: string,
+  configured = false,
+  posterUrl = '',
+  posterArtifactId?: string,
+): JobVideoResult['videos'][number] {
   return {
     id: video.id,
     title: video.title,
     platform: video.platform,
-    posterUrl: configured ? posterUrl : video.posterUrl,
-    videoUrl,
+    posterUrl: configured ? '' : posterUrl,
+    videoUrl: configured ? '' : videoUrl,
     caption: video.caption,
     hashtags: video.hashtags,
     createdAt: video.createdAt,
@@ -64,6 +73,7 @@ function safeVideo(video: GeneratedVideo, videoUrl: string, artifactId?: string,
     taskId: video.taskId,
     elapsedMs: video.elapsedMs,
     artifactId,
+    posterArtifactId,
   };
 }
 
@@ -85,6 +95,7 @@ async function publishBytes(
   });
   const artifact = upload.artifact;
   job.artifacts.push(artifact);
+  await persist(adapter, job);
   if (upload.uploadUrl) {
     const response = await fetch(upload.uploadUrl, {
       method: 'PUT',
@@ -95,12 +106,46 @@ async function publishBytes(
     if (!response.ok) throw new Error('Artifact upload failed');
   }
   const delivery = await adapter.getArtifact(artifact.artifactId, job.requestId);
-  return {
-    artifact,
-    url: delivery?.downloadUrl && isArtifactUrlAllowed(delivery.downloadUrl, adapter.config)
-      ? delivery.downloadUrl
-      : null,
-  };
+  const url = delivery?.downloadUrl && isArtifactUrlAllowed(delivery.downloadUrl, adapter.config)
+    ? delivery.downloadUrl
+    : null;
+  await persist(adapter, job);
+  return { artifact, url };
+}
+
+function unsafeIp(address: string): boolean {
+  const ip = address.toLowerCase().replace(/^::ffff:/, '');
+  if (net.isIP(ip) === 4) {
+    const [a, b] = ip.split('.').map(Number);
+    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+  }
+  return ip === '::1' || ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe80') || ip.startsWith('ff');
+}
+
+async function providerResponse(url: string, expected: 'video' | 'poster'): Promise<Response> {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error('Provider returned an invalid media URL');
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new Error('Provider media URL is not trusted');
+  const configuredHosts = (process.env.SEEDREEL_PROVIDER_HOST_ALLOWLIST || '').split(',').map((item) => item.trim().toLowerCase()).filter(Boolean);
+  const apiHost = new URL(process.env.BYTEPLUS_API_BASE || 'https://ark.ap-southeast.bytepluses.com').hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase();
+  if (configuredHosts.length > 0 && !configuredHosts.includes(host)) throw new Error('Provider media host is not approved');
+  if (configuredHosts.length === 0 && apiHost && host !== apiHost) throw new Error('Provider media host is not approved');
+  if (net.isIP(host) && unsafeIp(host)) throw new Error('Provider media host is private');
+  const records = await dns.lookup(host, { all: true });
+  if (records.length === 0 || records.some((record) => unsafeIp(record.address))) throw new Error('Provider media host is private');
+  const response = await fetch(parsed.toString(), { redirect: 'error', signal: AbortSignal.timeout(PROVIDER_FETCH_TIMEOUT_MS) });
+  if (!response.ok) throw new Error('Provider media could not be downloaded');
+  const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (expected === 'video' && contentType !== 'video/mp4') throw new Error('Provider video media type is invalid');
+  if (expected === 'poster' && !contentType.startsWith('image/')) throw new Error('Provider poster media type is invalid');
+  const declared = Number(response.headers.get('content-length') || 0);
+  if (response.headers.has('content-length') && (declared < 1 || declared > MAX_PROVIDER_BYTES)) throw new Error('Provider media exceeded the artifact limit');
+  return response;
 }
 
 async function publishProviderVideo(
@@ -122,16 +167,11 @@ async function publishProviderVideo(
     return { videoUrl: url, artifactId: upload.artifact.artifactId };
   }
 
-  if (!/^https:\/\//i.test(video.videoUrl)) throw new Error('Provider video did not return a trusted URL');
-  const response = await fetch(video.videoUrl, {
-    redirect: 'error',
-    signal: AbortSignal.timeout(PROVIDER_FETCH_TIMEOUT_MS),
-  });
-  if (!response.ok) throw new Error('Provider video could not be downloaded');
+  const response = await providerResponse(video.videoUrl, 'video');
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.byteLength < 1 || bytes.byteLength > MAX_PROVIDER_BYTES) throw new Error('Provider video exceeded the artifact limit');
   const published = await publishBytes(adapter, job, 'video', bytes, 'video/mp4', `${video.id}.mp4`);
-  if (!published.url || !isArtifactUrlAllowed(published.url, adapter.config)) throw new Error('Signed video delivery is unavailable');
+  if (!published.url) throw new Error('Signed video delivery is unavailable');
   return { videoUrl: published.url, artifactId: published.artifact.artifactId };
 }
 
@@ -140,9 +180,8 @@ async function publishProviderPoster(
   job: JobRecord,
   video: GeneratedVideo,
 ): Promise<{ url: string; artifactId: string } | null> {
-  if (adapter.config.mode !== 'byteplus' || !/^https:\/\//i.test(video.posterUrl)) return null;
-  const response = await fetch(video.posterUrl, { redirect: 'error', signal: AbortSignal.timeout(PROVIDER_FETCH_TIMEOUT_MS) });
-  if (!response.ok) return null;
+  if (adapter.config.mode !== 'byteplus') return null;
+  const response = await providerResponse(video.posterUrl, 'poster');
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.byteLength < 1 || bytes.byteLength > MAX_PROVIDER_BYTES) return null;
   const contentType = (response.headers.get('content-type') || 'image/jpeg').split(';')[0];
@@ -156,6 +195,8 @@ export async function runSeedReelVideoJob(
   input: SeedReelVideoJobInput,
 ): Promise<JobRecord> {
   const startedAt = Date.now();
+  const configured = adapter.config.mode === 'byteplus';
+  const artifactIds: string[] = [];
   job.status = 'running';
   stage(job, 'video', 'running', { source: sourceFor(adapter), requestId: job.requestId });
   await persist(adapter, job);
@@ -166,58 +207,82 @@ export async function runSeedReelVideoJob(
     const generated = await generateVideos(input.keyframes, input.product, input.script, {
       duration,
       resolution,
-      demoMode: adapter.config.mode !== 'byteplus',
+      demoMode: !configured,
+      failClosed: configured,
       totalDeadlineMs: 140_000,
+      onVideo: async (video) => {
+        stage(job, 'video', 'running', {
+          source: sourceFor(adapter),
+          taskId: video.taskId,
+          requestId: video.requestId || job.requestId,
+          elapsedMs: video.elapsedMs,
+          retryCount: video.status === 'success' ? 0 : 1,
+        });
+        await persist(adapter, job);
+      },
     });
     const resultVideos: JobVideoResult['videos'] = [];
-    const artifactIds: string[] = [];
+    const playbackVideos: GeneratedVideo[] = [];
 
     for (const video of generated) {
-      if (adapter.config.mode === 'byteplus' && video.status !== 'success') {
-        resultVideos.push(safeVideo(video, '', undefined, true));
-        continue;
-      }
-      try {
-        const published = await publishProviderVideo(adapter, job, video);
-        artifactIds.push(published.artifactId);
-        const poster = await publishProviderPoster(adapter, job, video).catch(() => null);
-        if (poster) artifactIds.push(poster.artifactId);
-        resultVideos.push(safeVideo(video, published.videoUrl, published.artifactId, adapter.config.mode === 'byteplus', poster?.url || ''));
-      } catch {
-        resultVideos.push(safeVideo(video, '', undefined, adapter.config.mode === 'byteplus'));
-      }
+      if (configured && video.status !== 'success') throw new Error(video.error || 'Video provider failed');
+      const published = await publishProviderVideo(adapter, job, video);
+      artifactIds.push(published.artifactId);
+      const poster = configured ? await publishProviderPoster(adapter, job, video) : null;
+      if (poster) artifactIds.push(poster.artifactId);
+      playbackVideos.push({ ...video, videoUrl: published.videoUrl, posterUrl: poster?.url || video.posterUrl });
+      resultVideos.push(safeVideo(video, published.videoUrl, published.artifactId, configured, poster?.url || '', poster?.artifactId));
+      stage(job, 'video', 'running', {
+        source: sourceFor(adapter),
+        taskId: video.taskId,
+        requestId: video.requestId || job.requestId,
+        elapsedMs: video.elapsedMs,
+        artifactIds: [...artifactIds],
+      });
+      await persist(adapter, job);
     }
 
-    stage(job, 'video', resultVideos.every((video) => video.videoUrl) ? 'succeeded' : 'partial', {
+    stage(job, 'video', 'succeeded', {
       source: sourceFor(adapter),
       taskId: resultVideos.find((video) => video.taskId)?.taskId,
       requestId: job.requestId,
       elapsedMs: Date.now() - startedAt,
-      artifactIds,
+      artifactIds: [...artifactIds],
     });
     await persist(adapter, job);
 
-    const playable = resultVideos.filter((video) => video.videoUrl).map((video) => ({
-      ...video,
-      source: video.source === 'byteplus' ? 'byteplus' : 'local',
-      status: video.status === 'success' ? 'success' : 'fallback',
-    })) as GeneratedVideo[];
-    const assembly = playable.length > 0
-      ? await assembleVideos(playable, { requestId: job.requestId, deadlineMs: 30_000 })
-      : { videoUrl: null, source: 'byteplus' as const, status: 'fallback' as const, error: 'No playable artifact was published.', elapsedMs: 0, tts: { status: 'unavailable' as const, error: 'TTS is not configured.' } };
-    stage(job, 'assembly', assembly.videoUrl ? 'succeeded' : 'partial', {
+    const assembly = await assembleVideos(playbackVideos, {
+      requestId: job.requestId,
+      deadlineMs: 30_000,
+      publishable: configured,
+      mediaHostAllowlist: configured && adapter.config.artifactDeliveryBaseUrl
+        ? [new URL(adapter.config.artifactDeliveryBaseUrl).hostname]
+        : [],
+    });
+    let assemblyArtifactId: string | undefined;
+    let assemblyUrl: string | null = configured ? null : assembly.videoUrl;
+    if (configured) {
+      if (!assembly.outputBytes) throw new Error(assembly.error || 'Durable FFmpeg assembly artifact is unavailable');
+      const publishedAssembly = await publishBytes(adapter, job, 'video', assembly.outputBytes, 'video/mp4', `${job.jobId}.mp4`);
+      if (!publishedAssembly.url) throw new Error('Signed assembled video delivery is unavailable');
+      assemblyArtifactId = publishedAssembly.artifact.artifactId;
+      artifactIds.push(assemblyArtifactId);
+    }
+    stage(job, 'assembly', assemblyUrl || assemblyArtifactId ? 'succeeded' : 'failed', {
       source: sourceFor(adapter),
       requestId: job.requestId,
       elapsedMs: assembly.elapsedMs,
-      artifactIds,
+      artifactIds: [...artifactIds],
+      ...(assemblyUrl || assemblyArtifactId ? {} : { error: { code: 'assembly_failed', message: assembly.error || 'Assembly failed' } }),
     });
 
+    const { outputBytes: _outputBytes, ...assemblyRecord } = assembly;
     job.result = {
       videos: resultVideos,
-      assembly: { ...assembly, videoUrl: assembly.videoUrl && isArtifactUrlAllowed(assembly.videoUrl, adapter.config) ? assembly.videoUrl : null },
+      assembly: { ...assemblyRecord, videoUrl: configured ? null : assemblyUrl, ...(assemblyArtifactId ? { artifactId: assemblyArtifactId } : {}) },
       generation: { duration, resolution },
     };
-    if (adapter.config.mode === 'byteplus') {
+    if (configured) {
       const manifest = await publishBytes(
         adapter,
         job,
@@ -229,14 +294,17 @@ export async function runSeedReelVideoJob(
       if (!manifest.url) throw new Error('Signed manifest delivery is unavailable');
       artifactIds.push(manifest.artifact.artifactId);
     }
-    job.status = resultVideos.every((video) => video.videoUrl) ? 'succeeded' : 'partial';
-    if (job.status === 'succeeded') stage(job, 'assembly', 'succeeded');
+    job.artifacts = job.artifacts.map((artifact) => artifact);
+    job.status = configured || resultVideos.every((video) => video.videoUrl)
+      ? 'succeeded'
+      : 'partial';
+    stage(job, 'assembly', job.status === 'succeeded' ? 'succeeded' : 'partial', { artifactIds: [...artifactIds] });
     await persist(adapter, job);
     return job;
-  } catch {
+  } catch (error) {
     job.status = 'failed';
-    job.error = { code: 'worker_failed', message: 'Video generation worker failed' };
-    stage(job, 'video', 'failed', { source: sourceFor(adapter), error: job.error, elapsedMs: Date.now() - startedAt });
+    job.error = { code: 'worker_failed', message: error instanceof Error ? error.message : 'Video generation worker failed' };
+    stage(job, 'video', 'failed', { source: sourceFor(adapter), error: job.error, elapsedMs: Date.now() - startedAt, artifactIds: [...artifactIds] });
     await persist(adapter, job);
     return job;
   }

@@ -18,7 +18,7 @@ function cleanUrl(value: string | undefined): string | undefined {
   if (!value) return undefined;
   try {
     const parsed = new URL(value);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return undefined;
+    if (parsed.protocol !== 'https:') return undefined;
     return parsed.toString().replace(/\/$/, '');
   } catch {
     return undefined;

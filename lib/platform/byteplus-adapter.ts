@@ -5,6 +5,7 @@ import type {
   ArtifactUploadEnvelope,
   JobEnvelope,
   JobRecord,
+  JobVideoResult,
 } from './contracts';
 import {
   PlatformAdapterError,
@@ -41,7 +42,44 @@ async function fetchJson(url: string, init: RequestInit = {}): Promise<Record<st
 }
 
 function requiredUrl(value: unknown, baseUrl: string | undefined): string | undefined {
-  return typeof value === 'string' && isConfiguredBoundaryUrl(value, baseUrl) ? value : undefined;
+  if (typeof value !== 'string' || !baseUrl) return undefined;
+  try {
+    const actual = new URL(value);
+    const expected = new URL(baseUrl);
+    return actual.protocol === 'https:' && actual.origin === expected.origin
+      && actual.pathname.startsWith(`${expected.pathname.replace(/\/$/, '')}/`)
+      ? value
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function projectJobResult(
+  result: JobVideoResult | undefined,
+  deliveries: Map<string, ArtifactDelivery>,
+): JobVideoResult | undefined {
+  if (!result) return undefined;
+  return {
+    ...result,
+    videos: Array.isArray(result.videos)
+      ? result.videos.map((video) => ({
+          ...video,
+          videoUrl: video.artifactId ? deliveries.get(video.artifactId)?.downloadUrl || '' : '',
+          posterUrl: video.posterArtifactId ? deliveries.get(video.posterArtifactId)?.downloadUrl || '' : '',
+        }))
+      : [],
+    ...(result.assembly
+      ? {
+          assembly: {
+            ...result.assembly,
+            videoUrl: result.assembly.artifactId
+              ? deliveries.get(result.assembly.artifactId)?.downloadUrl || null
+              : null,
+          },
+        }
+      : {}),
+  };
 }
 
 export class BytePlusPlatformAdapter implements PlatformAdapter {
@@ -114,25 +152,33 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
     });
     if (!value.job || typeof value.job !== 'object') return null;
     const job = value.job as JobRecord;
-    const artifacts = Array.isArray(value.artifacts)
-      ? await Promise.all(value.artifacts.map(async (artifact) => {
-          const item = artifact as JobEnvelope['artifacts'][number];
-          const delivery = typeof item.artifactId === 'string'
-            ? await this.getArtifact(item.artifactId, requestId).catch(() => null)
-            : null;
-          return { ...item, downloadUrl: delivery?.downloadUrl || null };
-        }))
-      : [];
+    const rawArtifacts = Array.isArray(value.artifacts)
+      ? value.artifacts
+      : Array.isArray(job.artifacts) ? job.artifacts : [];
+    const deliveries = new Map<string, ArtifactDelivery>();
+    const artifacts = await Promise.all(rawArtifacts.map(async (artifact) => {
+      const item = artifact as JobEnvelope['artifacts'][number];
+      const delivery = typeof item.artifactId === 'string'
+        ? await this.getArtifact(item.artifactId, requestId).catch(() => null)
+        : null;
+      if (delivery?.downloadUrl) deliveries.set(item.artifactId, delivery);
+      return { ...item, downloadUrl: delivery?.downloadUrl || null };
+    }));
+    const projectedJob: JobRecord = {
+      ...job,
+      artifacts: artifacts.map(({ downloadUrl: _downloadUrl, ...artifact }) => artifact),
+      result: projectJobResult(job.result, deliveries),
+    };
     return {
       source: 'byteplus',
-      status: typeof value.status === 'string' ? value.status : job.status,
+      status: typeof value.status === 'string' ? value.status : projectedJob.status,
       error: typeof value.error === 'string' ? value.error : undefined,
       requestId: typeof value.requestId === 'string' ? value.requestId : requestId,
       elapsedMs: typeof value.elapsedMs === 'number' ? value.elapsedMs : 0,
       jobId,
-      projectId: typeof value.projectId === 'string' ? value.projectId : job.projectId,
-      job,
-      stages: Array.isArray(value.stages) ? value.stages as JobEnvelope['stages'] : job.stages,
+      projectId: typeof value.projectId === 'string' ? value.projectId : projectedJob.projectId,
+      job: projectedJob,
+      stages: Array.isArray(value.stages) ? value.stages as JobEnvelope['stages'] : projectedJob.stages,
       artifacts,
       statusUrl: `/api/jobs/${encodeURIComponent(jobId)}`,
     };
@@ -148,17 +194,24 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
     });
     if (!value.job || typeof value.job !== 'object' || typeof value.jobId !== 'string') throw publicRemoteError();
     const job = value.job as JobRecord;
+    const projectedJob: JobRecord = {
+      ...job,
+      result: projectJobResult(job.result, new Map()),
+    };
     return {
       source: 'byteplus',
-      status: typeof value.status === 'string' ? value.status : job.status,
+      status: typeof value.status === 'string' ? value.status : projectedJob.status,
       error: typeof value.error === 'string' ? value.error : undefined,
       requestId: typeof value.requestId === 'string' ? value.requestId : input.requestId,
       elapsedMs: typeof value.elapsedMs === 'number' ? value.elapsedMs : 0,
       jobId: value.jobId,
-      projectId: typeof value.projectId === 'string' ? value.projectId : job.projectId,
-      job,
-      stages: Array.isArray(value.stages) ? value.stages as JobEnvelope['stages'] : job.stages,
-      artifacts: Array.isArray(value.artifacts) ? value.artifacts as JobEnvelope['artifacts'] : [],
+      projectId: typeof value.projectId === 'string' ? value.projectId : projectedJob.projectId,
+      job: projectedJob,
+      stages: Array.isArray(value.stages) ? value.stages as JobEnvelope['stages'] : projectedJob.stages,
+      artifacts: Array.isArray(value.artifacts) ? value.artifacts.map((artifact) => {
+        const item = artifact as JobEnvelope['artifacts'][number];
+        return { ...item, downloadUrl: null };
+      }) : [],
       statusUrl: `/api/jobs/${encodeURIComponent(value.jobId)}`,
     };
   }

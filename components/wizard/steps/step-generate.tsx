@@ -15,9 +15,10 @@ import { Button } from '@/components/ui/button';
 interface VideoPlayerCardProps {
   video: GeneratedVideo;
   index: number;
+  allowFallback: boolean;
 }
 
-function VideoPlayerCard({ video, index }: VideoPlayerCardProps) {
+function VideoPlayerCard({ video, index, allowFallback }: VideoPlayerCardProps) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 24 }}
@@ -33,6 +34,7 @@ function VideoPlayerCard({ video, index }: VideoPlayerCardProps) {
           controls
           playsInline
           onError={(e) => {
+            if (!allowFallback) return;
             // Apply the local fallback at most once to prevent fallback loops.
             if (e.currentTarget.dataset.fallbackApplied === 'true') return;
             e.currentTarget.dataset.fallbackApplied = 'true';
@@ -41,6 +43,7 @@ function VideoPlayerCard({ video, index }: VideoPlayerCardProps) {
           onLoadedMetadata={(e) => {
             // Handle poster image fallback if video loads but poster fails
             const videoEl = e.currentTarget;
+            if (!allowFallback) return;
             if (!videoEl.poster && videoEl.videoWidth === 0) {
               // Video might be broken, apply fallback
               if (videoEl.dataset.fallbackApplied === 'true') return;
@@ -214,14 +217,17 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
   const demoMode = useWizardStore((state) => state.demoMode);
   const projectId = useWizardStore((state) => state.projectId);
   const sourceArtifactId = useWizardStore((state) => state.sourceArtifactId);
+  const telemetry = useWizardStore((state) => state.telemetry);
   const setStageTelemetry = useWizardStore((state) => state.setStageTelemetry);
   const setPlatformReferences = useWizardStore((state) => state.setPlatformReferences);
 
   const [isGenerating, setIsGenerating] = useState(generatedVideos.length === 0);
   const [isRegenerating, setIsRegenerating] = useState(false);
+  const [generationError, setGenerationError] = useState<string | null>(null);
 
   const requestSequence = useRef(0);
   const activeController = useRef<AbortController | null>(null);
+  const configuredMode = useRef(false);
 
   const generateVideos = useCallback(async (isRegeneration = false) => {
     const sequence = requestSequence.current + 1;
@@ -230,8 +236,10 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
     const controller = new AbortController();
     activeController.current = controller;
     const startedAt = new Date().toISOString();
+    configuredMode.current = configuredMode.current || telemetry.script?.source === 'byteplus' || telemetry.keyframes?.source === 'byteplus';
 
     setIsGenerating(true);
+    setGenerationError(null);
     if (isRegeneration) setIsRegenerating(true);
     onStatusChange?.('checking');
 
@@ -239,17 +247,27 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
       selectedKeyframeIds.includes(keyframe.id),
     );
 
-    const wait = (ms: number) => new Promise<void>((resolve) => {
+    const wait = (ms: number) => new Promise<void>((resolve, reject) => {
       const timeout = window.setTimeout(resolve, ms);
-      controller.signal.addEventListener('abort', () => window.clearTimeout(timeout), { once: true });
+      const abort = () => {
+        window.clearTimeout(timeout);
+        reject(new DOMException('The video request was cancelled', 'AbortError'));
+      };
+      if (controller.signal.aborted) abort();
+      else controller.signal.addEventListener('abort', abort, { once: true });
     });
 
     const readJob = async (statusUrl: string): Promise<Record<string, any>> => {
       let delayMs = 1_000;
       for (let attempt = 0; attempt < 60; attempt += 1) {
         const response = await fetch(statusUrl, { signal: controller.signal });
-        if (!response.ok) throw new Error('Video job status is unavailable');
+        if (!response.ok) {
+          const failure = await response.json().catch(() => ({})) as Record<string, any>;
+          configuredMode.current = configuredMode.current || failure.source === 'byteplus';
+          throw new Error(failure.error || 'Video job status is unavailable');
+        }
         const data = await response.json() as Record<string, any>;
+        configuredMode.current = configuredMode.current || data.source === 'byteplus';
         if (sequence !== requestSequence.current) return data;
         const status = data.status || data.job?.status;
         if (status === 'succeeded' || status === 'partial' || status === 'failed' || status === 'cancelled') return data;
@@ -287,8 +305,13 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
         signal: controller.signal,
       });
 
-      if (!response.ok && response.status !== 202) throw new Error('Failed to generate video');
+      if (!response.ok && response.status !== 202) {
+        const failure = await response.json().catch(() => ({})) as Record<string, any>;
+        configuredMode.current = configuredMode.current || failure.source === 'byteplus';
+        throw new Error(failure.error || 'Failed to generate video');
+      }
       let data = await response.json() as Record<string, any>;
+      configuredMode.current = configuredMode.current || data.source === 'byteplus';
       if (sequence !== requestSequence.current) return;
       if (data.jobId && data.statusUrl && !data.videos?.length) {
         setPlatformReferences({ projectId: data.projectId, jobId: data.jobId });
@@ -312,6 +335,7 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
         throw new Error(data.error || 'Video generation failed');
       }
       setGeneratedVideos(videos);
+      setGenerationError(null);
       const videoStage = {
         ...(data.metadata || {}),
         source: data.source || data.job?.source || data.metadata?.source || 'fallback',
@@ -329,21 +353,41 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
     } catch (error) {
       if (controller.signal.aborted || sequence !== requestSequence.current) return;
 
-      const fallbackVideos = buildMockVideos(selectedKeyframes, product, script!);
-      setGeneratedVideos(fallbackVideos);
-      setStageTelemetry('video', {
-        source: 'fallback',
-        status: 'fallback',
-        error: error instanceof Error ? error.message : 'Video generation failed',
-        startedAt,
-      });
-      setStageTelemetry('assembly', {
-        source: 'fallback',
-        status: 'fallback',
-        error: 'Assembly used the local playable fallback clip.',
-        startedAt,
-      });
-      onStatusChange?.('fallback');
+      const message = error instanceof Error ? error.message : 'Video generation failed';
+      if (configuredMode.current) {
+        setGeneratedVideos([]);
+        setGenerationError(message);
+        setStageTelemetry('video', {
+          source: 'byteplus',
+          status: 'error',
+          error: message,
+          startedAt,
+        });
+        setStageTelemetry('assembly', {
+          source: 'byteplus',
+          status: 'error',
+          error: 'Configured assembly did not produce a durable artifact.',
+          startedAt,
+        });
+        onStatusChange?.('fallback');
+      } else {
+        const fallbackVideos = buildMockVideos(selectedKeyframes, product, script!);
+        setGeneratedVideos(fallbackVideos);
+        setGenerationError(null);
+        setStageTelemetry('video', {
+          source: 'fallback',
+          status: 'fallback',
+          error: message,
+          startedAt,
+        });
+        setStageTelemetry('assembly', {
+          source: 'fallback',
+          status: 'fallback',
+          error: 'Assembly used the local playable fallback clip.',
+          startedAt,
+        });
+        onStatusChange?.('fallback');
+      }
     } finally {
       if (sequence === requestSequence.current) {
         setIsGenerating(false);
@@ -362,10 +406,11 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
     setPlatformReferences,
     setStageTelemetry,
     sourceArtifactId,
+    telemetry,
   ]);
 
   useEffect(() => {
-    if (generatedVideos.length === 0 && keyframes.length > 0) {
+    if (generatedVideos.length === 0 && keyframes.length > 0 && !generationError) {
       void generateVideos();
     } else if (generatedVideos.length > 0) {
       setIsGenerating(false);
@@ -374,7 +419,7 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
     return () => {
       activeController.current?.abort();
     };
-  }, [generatedVideos.length, keyframes.length, generateVideos]);
+  }, [generatedVideos.length, keyframes.length, generateVideos, generationError]);
 
 
   const handleDownload = async (video: GeneratedVideo) => {
@@ -423,10 +468,16 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
             exit={{ opacity: 0 }}
             transition={{ duration: 0.3 }}
           >
+            {generationError && (
+              <div className="mb-6 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert">
+                {generationError}
+              </div>
+            )}
+
             {/* Video Grid */}
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
               {generatedVideos.map((video, index) => (
-                <VideoPlayerCard key={video.id} video={video} index={index} />
+                <VideoPlayerCard key={video.id} video={video} index={index} allowFallback={video.source !== 'byteplus'} />
               ))}
             </div>
 
