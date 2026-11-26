@@ -319,7 +319,8 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
       let data = await response.json() as Record<string, any>;
       configuredMode.current = configuredMode.current || data.source === 'byteplus';
       if (sequence !== requestSequence.current) return;
-      if (data.jobId && data.statusUrl && !data.videos?.length) {
+      const isConfiguredJob = data.source === 'byteplus' || data.job?.source === 'byteplus';
+      if (data.jobId && data.statusUrl && isConfiguredJob) {
         setPlatformReferences({ projectId: data.projectId, jobId: data.jobId });
         data = await readJob(data.statusUrl);
       }

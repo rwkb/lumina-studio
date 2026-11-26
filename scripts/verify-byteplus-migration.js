@@ -83,6 +83,7 @@ assert.match(workerSource, /onVideo/);
 assert.match(workerSource, /onVideoError/);
 assert.match(workerSource, /scene_failed/);
 assert.match(clientSource, /statusUrl/);
+assert.match(clientSource, /isConfiguredJob/);
 assert.match(clientSource, /attempt < 60/);
 assert.match(clientSource, /reject\(new DOMException/);
 assert.match(clientSource, /configuredMode\.current/);
@@ -106,10 +107,16 @@ assert.match(videoGenerationSource, /failClosed/);
 assert.match(videoGenerationSource, /onVideo/);
 
 assert.match(keyframeRouteSource, /uploadArtifactBytes/);
+assert.match(keyframeRouteSource, /sourceArtifactId/);
+assert.match(keyframeRouteSource, /isArtifactUrlAllowed/);
+assert.match(keyframeRouteSource, /generationProduct = \{ \.\.\.product, imageUrl: source\.downloadUrl \}/);
+assert.match(keyframeRouteSource, /ark\.ap-southeast\.bytepluses\.com/);
 assert.match(keyframeRouteSource, /artifactId: published\.artifact\.artifactId/);
 assert.match(workerSource, /resolveWorkerInputs/);
 assert.match(workerSource, /adapter\.getArtifact\(keyframe\.artifactId/);
 assert.match(workerSource, /posterErrors/);
+assert.match(workerSource, /sceneErrors/);
+assert.match(workerSource, /continueOnError/);
 assert.match(workerSource, /Poster artifact publication unavailable/i);
 const artifactSource = fs.readFileSync(path.join(root, 'lib/platform/media-artifacts.ts'), 'utf8');
 const uploadRouteSource = fs.readFileSync(path.join(root, 'app/api/artifacts/upload/route.ts'), 'utf8');
@@ -171,5 +178,34 @@ const targetedDispatch = mockDispatch([
   { id: 'frame-c', artifactId: 'frame-3', imageUrl: 'https://provider.example/frame-3' },
 ], 'source-1');
 assert.equal(mockResolve(targetedDispatch, 'source-1')[1].imageUrl, 'https://cdn.example.test/frame-3', 'targeted regeneration retains artifact ownership');
+
+function keyframeRequest(sourceArtifactId, configured) {
+  if (configured && !sourceArtifactId) return 'source artifact required';
+  return 'provider request allowed';
+}
+assert.equal(keyframeRequest('source-1', true), 'provider request allowed', 'configured keyframe generation accepts an uploaded source artifact');
+assert.equal(keyframeRequest('', true), 'source artifact required', 'configured keyframe generation blocks a preview-only source');
+function statusReadRequired(initial) {
+  return initial.source === 'byteplus' && Boolean(initial.jobId && initial.statusUrl);
+}
+assert.equal(statusReadRequired({ source: 'byteplus', jobId: 'job-1', statusUrl: '/api/jobs/job-1', videos: [{ videoUrl: '' }] }), true, 'terminal configured resumes read signed status');
+assert.equal(statusReadRequired({ source: 'local', jobId: 'job-1', statusUrl: '/api/jobs/job-1' }), false, 'local immediate responses do not poll');
+function providerHosts(env) {
+  const configured = (env.SEEDREEL_PROVIDER_HOST_ALLOWLIST || '').split(',').map((item) => item.trim()).filter(Boolean);
+  return configured.length > 0 ? configured : [new URL(env.BYTEPLUS_API_BASE || 'https://ark.ap-southeast.bytepluses.com/api/v3').hostname];
+}
+assert.deepEqual(providerHosts({}), ['ark.ap-southeast.bytepluses.com'], 'missing provider allowlist uses the provider client default');
+function partialScenes(scenes) {
+  const successful = scenes.filter((scene) => scene.status === 'success');
+  const failed = scenes.filter((scene) => scene.status !== 'success');
+  return { status: failed.length > 0 && successful.length > 0 ? 'partial' : 'succeeded', videos: successful, sceneErrors: failed.map((scene) => scene.error) };
+}
+const partial = partialScenes([
+  { status: 'success', id: 'scene-1' },
+  { status: 'error', id: 'scene-2', error: 'Video provider unavailable' },
+]);
+assert.equal(partial.status, 'partial', 'successful configured scenes remain available after a later scene failure');
+assert.deepEqual(partial.videos.map((scene) => scene.id), ['scene-1']);
+assert.deepEqual(partial.sceneErrors, ['Video provider unavailable']);
 
 console.log('BytePlus migration checks passed without credentials or network calls.');

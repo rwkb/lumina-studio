@@ -244,11 +244,13 @@ export async function runSeedReelVideoJob(
     const resolvedInput = await resolveWorkerInputs(adapter, input, job.requestId);
     const duration = input.duration || Number.parseInt(input.product.duration, 10) || 30;
     const resolution = input.resolution || '9:16_720p';
+    const sceneErrors: string[] = [];
     const generated = await generateVideos(resolvedInput.keyframes, resolvedInput.product, input.script, {
       duration,
       resolution,
       demoMode: !configured,
       failClosed: configured,
+      continueOnError: configured,
       totalDeadlineMs: 140_000,
       onVideo: async (video) => {
         stage(job, 'video', 'running', {
@@ -270,6 +272,7 @@ export async function runSeedReelVideoJob(
           error: { code: 'scene_failed', message: video.error || 'Video scene failed' },
           artifactIds: [...artifactIds],
         });
+        sceneErrors.push(`${video.id}: ${video.error || 'Video scene failed'}`);
         await persist(adapter, job);
       },
     });
@@ -278,7 +281,12 @@ export async function runSeedReelVideoJob(
     const posterErrors: string[] = [];
 
     for (const video of generated) {
-      if (configured && video.status !== 'success') throw new Error(video.error || 'Video provider failed');
+      if (configured && video.status !== 'success') {
+        if (!sceneErrors.includes(`${video.id}: ${video.error || 'Video scene failed'}`)) {
+          sceneErrors.push(`${video.id}: ${video.error || 'Video scene failed'}`);
+        }
+        continue;
+      }
       const published = await publishProviderVideo(adapter, job, video);
       artifactIds.push(published.artifactId);
       let poster: { url: string; artifactId: string } | null = null;
@@ -302,12 +310,13 @@ export async function runSeedReelVideoJob(
       await persist(adapter, job);
     }
 
-    stage(job, 'video', 'succeeded', {
+    stage(job, 'video', sceneErrors.length > 0 ? 'partial' : 'succeeded', {
       source: sourceFor(adapter),
       taskId: resultVideos.find((video) => video.taskId)?.taskId,
       requestId: job.requestId,
       elapsedMs: Date.now() - startedAt,
       artifactIds: [...artifactIds],
+      ...(sceneErrors.length > 0 ? { error: { code: 'scene_failed', message: 'One or more video scenes failed' } } : {}),
     });
     await persist(adapter, job);
 
@@ -328,7 +337,9 @@ export async function runSeedReelVideoJob(
       assemblyArtifactId = publishedAssembly.artifact.artifactId;
       artifactIds.push(assemblyArtifactId);
     }
-    stage(job, 'assembly', assemblyUrl || assemblyArtifactId ? 'succeeded' : 'failed', {
+    stage(job, 'assembly', assemblyUrl || assemblyArtifactId
+      ? sceneErrors.length > 0 ? 'partial' : 'succeeded'
+      : 'failed', {
       source: sourceFor(adapter),
       requestId: job.requestId,
       elapsedMs: assembly.elapsedMs,
@@ -339,6 +350,7 @@ export async function runSeedReelVideoJob(
     const { outputBytes: _outputBytes, ...assemblyRecord } = assembly;
     job.result = {
       videos: resultVideos,
+      ...(sceneErrors.length > 0 ? { sceneErrors } : {}),
       ...(posterErrors.length > 0 ? { posterErrors } : {}),
       assembly: { ...assemblyRecord, videoUrl: configured ? null : assemblyUrl, ...(assemblyArtifactId ? { artifactId: assemblyArtifactId } : {}) },
       generation: { duration, resolution },
@@ -356,9 +368,11 @@ export async function runSeedReelVideoJob(
       artifactIds.push(manifest.artifact.artifactId);
     }
     job.artifacts = job.artifacts.map((artifact) => artifact);
-    job.status = configured || resultVideos.every((video) => video.videoUrl)
-      ? 'succeeded'
-      : 'partial';
+    job.status = sceneErrors.length > 0
+      ? 'partial'
+      : configured || resultVideos.every((video) => video.videoUrl)
+        ? 'succeeded'
+        : 'partial';
     stage(job, 'assembly', job.status === 'succeeded' ? 'succeeded' : 'partial', { artifactIds: [...artifactIds] });
     await persist(adapter, job);
     return job;

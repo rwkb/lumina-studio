@@ -12,6 +12,7 @@ interface VideoGenerationOptions {
   failClosed?: boolean;
   onVideo?: (video: GeneratedVideo, index: number) => void | Promise<void>;
   onVideoError?: (video: GeneratedVideo, index: number, error: unknown) => void | Promise<void>;
+  continueOnError?: boolean;
 }
 
 const DEFAULT_TOTAL_DEADLINE_MS = 140_000;
@@ -185,6 +186,22 @@ export async function generateVideos(
           source: 'byteplus',
           status: 'error',
         }, index, error);
+        if (options?.continueOnError) {
+          await appendVideo({
+            ...fallbackVideo(
+              keyframe,
+              product,
+              script,
+              publicError(error),
+              { ...metadata, elapsedMs: metadata.elapsedMs || Date.now() - startedAt },
+              index,
+            ),
+            videoUrl: '',
+            source: 'byteplus',
+            status: 'error',
+          }, index);
+          continue;
+        }
         throw error;
       }
       await appendVideo(

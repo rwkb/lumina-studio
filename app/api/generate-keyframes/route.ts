@@ -8,6 +8,7 @@ import {
 import { KEYFRAME_LABELS, type ProductDraft, type VideoScript } from '@/lib/wizard/types';
 import { getPlatformAdapter } from '@/lib/platform';
 import { getPlatformConfig, isConfiguredBytePlus } from '@/lib/platform/config';
+import { isArtifactUrlAllowed } from '@/lib/platform/artifact-url-policy';
 import { errorResponse, boundedString } from '@/lib/platform/http';
 import { fetchTrustedImage, uploadArtifactBytes } from '@/lib/platform/media-artifacts';
 
@@ -26,12 +27,14 @@ export async function POST(request: NextRequest) {
       regenerateIndex,
       demoMode = false,
       projectId,
+      sourceArtifactId,
     } = body as {
       product?: ProductDraft;
       script?: VideoScript;
       regenerateIndex?: number;
       demoMode?: boolean;
       projectId?: string;
+      sourceArtifactId?: string;
     };
 
     if (!product || !script) {
@@ -47,6 +50,17 @@ export async function POST(request: NextRequest) {
     if (configured && (!isConfiguredBytePlus(config) || !process.env.ARK_API_KEY)) {
       return errorResponse(requestId, startedAt, config.configurationError || 'BytePlus keyframe generation is unavailable', 503, config.mode);
     }
+    if (configured && product.imageUrl && !boundedString(sourceArtifactId, 128)) {
+      return errorResponse(requestId, startedAt, 'Configured BytePlus keyframe generation requires a source artifact reference', 400, config.mode);
+    }
+    let generationProduct = product;
+    if (configured && sourceArtifactId) {
+      const source = await adapter.getArtifact(sourceArtifactId, requestId);
+      if (!source?.downloadUrl || !isArtifactUrlAllowed(source.downloadUrl, config)) {
+        return errorResponse(requestId, startedAt, 'Configured BytePlus source artifact delivery is unavailable', 503, config.mode);
+      }
+      generationProduct = { ...product, imageUrl: source.downloadUrl };
+    }
     const isTargeted = regenerateIndex !== undefined;
     if (isTargeted && (!Number.isInteger(regenerateIndex) || regenerateIndex < 0 || regenerateIndex >= KEYFRAME_LABELS.length)) {
       return NextResponse.json(
@@ -56,14 +70,14 @@ export async function POST(request: NextRequest) {
     }
 
     const result = isTargeted
-      ? await regenerateKeyframe(product, script, regenerateIndex as number, { demoMode, failClosed: configured })
-      : await generateKeyframes(product, script, { demoMode, failClosed: configured });
+      ? await regenerateKeyframe(generationProduct, script, regenerateIndex as number, { demoMode, failClosed: configured })
+      : await generateKeyframes(generationProduct, script, { demoMode, failClosed: configured });
     let responseKeyframes = result.keyframes;
     if (configured && responseKeyframes.length > 0) {
       const providerHosts = (process.env.SEEDREEL_PROVIDER_HOST_ALLOWLIST || '').split(',').map((item) => item.trim()).filter(Boolean);
-      if (providerHosts.length === 0 && process.env.BYTEPLUS_API_BASE) {
+      if (providerHosts.length === 0) {
         try {
-          providerHosts.push(new URL(process.env.BYTEPLUS_API_BASE).hostname);
+          providerHosts.push(new URL(process.env.BYTEPLUS_API_BASE || 'https://ark.ap-southeast.bytepluses.com/api/v3').hostname);
         } catch {
           throw new Error('BytePlus provider host is not configured');
         }
