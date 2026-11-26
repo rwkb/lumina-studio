@@ -2,6 +2,7 @@ import { isConfiguredBoundaryUrl } from './artifact-url-policy';
 import { isConfiguredBytePlus, type PlatformConfig } from './config';
 import type {
   ArtifactDelivery,
+  ArtifactRecord,
   ArtifactUploadEnvelope,
   JobEnvelope,
   JobRecord,
@@ -36,44 +37,170 @@ function safePublicError(value: unknown): { code: string; message: string } | un
   };
 }
 
-function sanitizeResult(result: JobVideoResult | undefined): JobVideoResult | undefined {
-  if (!result) return undefined;
+function recordValue(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+function textValue(value: unknown, maxLength = 512): string | undefined {
+  return typeof value === 'string' && value.length <= maxLength ? value : undefined;
+}
+
+function safeSource(value: unknown): JobRecord['source'] {
+  return value === 'demo' || value === 'local' || value === 'byteplus' ? value : 'byteplus';
+}
+
+function safeJobStatus(value: unknown, fallback: JobRecord['status']): JobRecord['status'] {
+  return value === 'queued' || value === 'running' || value === 'succeeded' || value === 'partial' || value === 'failed' || value === 'cancelled'
+    ? value
+    : fallback;
+}
+
+function safeStageStatus(value: unknown): StageRecord['status'] {
+  return value === 'queued' || value === 'running' || value === 'succeeded' || value === 'partial' || value === 'failed'
+    ? value
+    : 'queued';
+}
+
+function safeMetadata(value: unknown): Record<string, string | number | boolean> | undefined {
+  const input = recordValue(value);
+  if (!input) return undefined;
+  const allowed = new Set(['adapter', 'region', 'asynchronous', 'duration', 'resolution', 'keyframeCount', 'localOnly', 'fetchedServerSide', 'signedDeliveryValidated', 'sourceArtifactId']);
+  const output: Record<string, string | number | boolean> = {};
+  for (const [key, item] of Object.entries(input)) {
+    if (!allowed.has(key)) continue;
+    if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') output[key] = item;
+  }
+  return Object.keys(output).length > 0 ? output : undefined;
+}
+
+function safeArtifactKind(value: unknown): ArtifactRecord['kind'] {
+  return value === 'source-image' || value === 'keyframe' || value === 'video' || value === 'poster' || value === 'manifest'
+    ? value
+    : 'manifest';
+}
+
+function sanitizeArtifact(value: unknown): ArtifactRecord | null {
+  const item = recordValue(value);
+  const artifactId = textValue(item?.artifactId, 128);
+  if (!artifactId || item?.deliveryPolicy !== 'signed-tos-cdn') return null;
   return {
-    ...result,
-    videos: Array.isArray(result.videos)
-      ? result.videos.map((video) => ({
-          ...video,
-          ...(video.error ? { error: PUBLIC_REMOTE_ERROR } : {}),
-        }))
-      : [],
-    ...(result.assembly
-      ? {
-          assembly: (() => {
-            const { error: _error, ...assembly } = result.assembly;
-            return { ...assembly, ...(_error ? { error: PUBLIC_REMOTE_ERROR } : {}) };
-          })(),
-        }
-      : {}),
+    artifactId,
+    projectId: textValue(item?.projectId, 128),
+    jobId: textValue(item?.jobId, 128),
+    kind: safeArtifactKind(item?.kind),
+    objectKey: textValue(item?.objectKey, 1_024) || '',
+    contentType: textValue(item?.contentType, 96) || 'application/octet-stream',
+    byteSize: typeof item?.byteSize === 'number' && Number.isFinite(item.byteSize) ? item.byteSize : undefined,
+    source: safeSource(item?.source),
+    status: item?.status === 'ready' || item?.status === 'failed' ? item.status : 'pending',
+    expiresAt: textValue(item?.expiresAt, 128),
+    deliveryPolicy: 'signed-tos-cdn',
+    createdAt: textValue(item?.createdAt, 128) || new Date(0).toISOString(),
+    metadata: safeMetadata(item?.metadata),
+  };
+}
+
+function sanitizeVideo(value: unknown): JobVideoResult['videos'][number] | null {
+  const item = recordValue(value);
+  const id = textValue(item?.id, 128);
+  if (!id) return null;
+  return {
+    id,
+    title: textValue(item?.title, 512) || '',
+    platform: textValue(item?.platform, 128) || '',
+    posterUrl: '',
+    videoUrl: '',
+    caption: textValue(item?.caption, 8_000) || '',
+    hashtags: textValue(item?.hashtags, 8_000) || '',
+    createdAt: textValue(item?.createdAt, 128) || new Date(0).toISOString(),
+    source: safeSource(item?.source),
+    status: textValue(item?.status, 64),
+    ...(item?.error ? { error: PUBLIC_REMOTE_ERROR } : {}),
+    requestId: textValue(item?.requestId, 128),
+    taskId: textValue(item?.taskId, 256),
+    elapsedMs: typeof item?.elapsedMs === 'number' && Number.isFinite(item.elapsedMs) ? item.elapsedMs : undefined,
+    artifactId: textValue(item?.artifactId, 128),
+    posterArtifactId: textValue(item?.posterArtifactId, 128),
+  };
+}
+
+function sanitizeResult(result: unknown): JobVideoResult | undefined {
+  const item = recordValue(result);
+  if (!item) return undefined;
+  const videos = Array.isArray(item.videos)
+    ? item.videos.map(sanitizeVideo).filter((video): video is JobVideoResult['videos'][number] => Boolean(video))
+    : [];
+  const assemblyValue = recordValue(item.assembly);
+  const assembly = assemblyValue ? {
+    videoUrl: null,
+    ...(textValue(assemblyValue.artifactId, 128) ? { artifactId: textValue(assemblyValue.artifactId, 128) } : {}),
+    ...(textValue(assemblyValue.status, 64) ? { status: textValue(assemblyValue.status, 64) } : {}),
+    ...(textValue(assemblyValue.source, 32) ? { source: safeSource(assemblyValue.source) } : {}),
+    ...(textValue(assemblyValue.requestId, 128) ? { requestId: textValue(assemblyValue.requestId, 128) } : {}),
+    ...(typeof assemblyValue.elapsedMs === 'number' && Number.isFinite(assemblyValue.elapsedMs) ? { elapsedMs: assemblyValue.elapsedMs } : {}),
+    ...(assemblyValue.error ? { error: PUBLIC_REMOTE_ERROR } : {}),
+    tts: { status: 'unavailable' as const, error: 'TTS is not configured; the returned video remains playable without voiceover audio.' },
+  } : undefined;
+  const generationValue = recordValue(item.generation);
+  const generation = generationValue && typeof generationValue.duration === 'number' && Number.isFinite(generationValue.duration) && typeof generationValue.resolution === 'string'
+    ? { duration: generationValue.duration, resolution: generationValue.resolution.slice(0, 32) }
+    : undefined;
+  const sceneErrors = Array.isArray(item.sceneErrors) ? item.sceneErrors.filter((error): error is string => typeof error === 'string').map((error) => error.slice(0, 512)) : [];
+  const posterErrors = Array.isArray(item.posterErrors) ? item.posterErrors.filter((error): error is string => typeof error === 'string').map((error) => error.slice(0, 512)) : [];
+  return {
+    videos,
+    ...(sceneErrors.length > 0 ? { sceneErrors } : {}),
+    ...(posterErrors.length > 0 ? { posterErrors } : {}),
+    ...(assembly ? { assembly } : {}),
+    ...(generation ? { generation } : {}),
+  };
+}
+
+function sanitizeStage(value: unknown): StageRecord | null {
+  const item = recordValue(value);
+  const stage = item?.stage === 'script' || item?.stage === 'keyframes' || item?.stage === 'video' || item?.stage === 'assembly' ? item.stage : null;
+  if (!stage) return null;
+  const error = item?.error ? safePublicError(item.error) : undefined;
+  return {
+    stage,
+    status: safeStageStatus(item?.status),
+    source: safeSource(item?.source),
+    ...(error ? { error } : {}),
+    requestId: textValue(item?.requestId, 128),
+    providerRequestId: textValue(item?.providerRequestId, 256),
+    taskId: textValue(item?.taskId, 256),
+    elapsedMs: typeof item?.elapsedMs === 'number' && Number.isFinite(item.elapsedMs) ? item.elapsedMs : undefined,
+    retryCount: typeof item?.retryCount === 'number' && Number.isFinite(item.retryCount) ? Math.max(0, Math.min(20, Math.floor(item.retryCount))) : 0,
+    artifactIds: Array.isArray(item?.artifactIds) ? (item?.artifactIds as unknown[]).filter((id): id is string => typeof id === 'string' && id.length <= 128).slice(0, 32) : [],
+    updatedAt: textValue(item?.updatedAt, 128) || new Date(0).toISOString(),
   };
 }
 
 function sanitizeStages(value: unknown): StageRecord[] {
   if (!Array.isArray(value)) return [];
-  return (value as StageRecord[]).map((stage) => ({
-    ...stage,
-    ...(stage.error ? { error: safePublicError(stage.error) } : {}),
-  }));
+  return value.map(sanitizeStage).filter((stage): stage is StageRecord => Boolean(stage));
 }
 
-function sanitizeJob(job: JobRecord): JobRecord {
+function sanitizeJob(value: unknown): JobRecord {
+  const item = recordValue(value) || {};
+  const fallbackStatus = safeJobStatus(item.status, 'queued');
   return {
-    ...job,
-    ...(job.error ? { error: safePublicError(job.error) } : {}),
-    stages: job.stages.map((stage) => ({
-      ...stage,
-      ...(stage.error ? { error: safePublicError(stage.error) } : {}),
-    })),
-    result: sanitizeResult(job.result),
+    jobId: textValue(item.jobId, 128) || '',
+    projectId: textValue(item.projectId, 128),
+    type: item.type === 'script' || item.type === 'keyframes' || item.type === 'video' || item.type === 'assembly' ? item.type : 'video',
+    status: fallbackStatus,
+    source: safeSource(item.source),
+    requestId: textValue(item.requestId, 128) || '',
+    idempotencyKey: textValue(item.idempotencyKey, 256) || '',
+    createdAt: textValue(item.createdAt, 128) || new Date(0).toISOString(),
+    updatedAt: textValue(item.updatedAt, 128) || new Date(0).toISOString(),
+    ...(item.error ? { error: safePublicError(item.error) } : {}),
+    stages: sanitizeStages(item.stages),
+    artifacts: Array.isArray(item.artifacts)
+      ? item.artifacts.map(sanitizeArtifact).filter((artifact): artifact is ArtifactRecord => Boolean(artifact))
+      : [],
+    metadata: safeMetadata(item.metadata),
+    result: sanitizeResult(item.result),
   };
 }
 
@@ -183,8 +310,9 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
         filename: input.filename,
       }),
     });
-    const artifact = value.artifact as ArtifactUploadEnvelope['artifact'] | undefined;
-    if (!artifact || typeof artifact.artifactId !== 'string' || artifact.deliveryPolicy !== 'signed-tos-cdn') {
+    const rawArtifact = recordValue(value.artifact);
+    const artifact = sanitizeArtifact(rawArtifact);
+    if (!rawArtifact || rawArtifact.deliveryPolicy !== 'signed-tos-cdn' || !artifact) {
       throw publicRemoteError();
     }
     const uploadUrl = requiredUrl(value.uploadUrl, this.config.artifactUploadBaseUrl);
@@ -223,29 +351,26 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
       headers: { 'X-Request-Id': requestId },
     });
     if (!value.job || typeof value.job !== 'object') return null;
-    const job = value.job as JobRecord;
+    const rawJob = recordValue(value.job);
+    if (!rawJob) return null;
     const rawArtifacts = Array.isArray(value.artifacts)
       ? value.artifacts
-      : Array.isArray(job.artifacts) ? job.artifacts : [];
+      : Array.isArray(rawJob.artifacts) ? rawJob.artifacts : [];
+    const sanitizedArtifacts = rawArtifacts.map(sanitizeArtifact).filter((artifact): artifact is ArtifactRecord => Boolean(artifact));
     const deliveries = new Map<string, ArtifactDelivery>();
-    const artifacts = await Promise.all(rawArtifacts.map(async (artifact) => {
-      const item = artifact as JobEnvelope['artifacts'][number];
-      const delivery = typeof item.artifactId === 'string'
-        ? await this.getArtifact(item.artifactId, requestId).catch(() => null)
-        : null;
-      if (delivery?.downloadUrl) deliveries.set(item.artifactId, delivery);
-      return { ...item, downloadUrl: delivery?.downloadUrl || null };
+    const artifacts = await Promise.all(sanitizedArtifacts.map(async (artifact) => {
+      const delivery = await this.getArtifact(artifact.artifactId, requestId).catch(() => null);
+      if (delivery?.downloadUrl) deliveries.set(artifact.artifactId, delivery);
+      return { ...artifact, downloadUrl: delivery?.downloadUrl || null };
     }));
-    const projectedJob = sanitizeJob({
-      ...job,
-      stages: sanitizeStages(job.stages),
-      artifacts: artifacts.map(({ downloadUrl: _downloadUrl, ...artifact }) => artifact),
-      result: projectJobResult(job.result, deliveries),
-    });
+    const projectedJob = sanitizeJob(rawJob);
+    projectedJob.artifacts = sanitizedArtifacts;
+    projectedJob.result = projectJobResult(projectedJob.result, deliveries);
+    const status = safeJobStatus(value.status, projectedJob.status);
     return {
       source: 'byteplus',
-      status: typeof value.status === 'string' ? value.status : projectedJob.status,
-      error: publicRemoteErrorMessage(value.error),
+      status,
+      error: publicRemoteErrorMessage(value.error) || projectedJob.error?.message,
       requestId: typeof value.requestId === 'string' ? value.requestId : requestId,
       elapsedMs: typeof value.elapsedMs === 'number' ? value.elapsedMs : 0,
       jobId,
@@ -266,26 +391,25 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
       body: JSON.stringify(input),
     });
     if (!value.job || typeof value.job !== 'object' || typeof value.jobId !== 'string') throw publicRemoteError();
-    const job = value.job as JobRecord;
-    const projectedJob = sanitizeJob({
-      ...job,
-      stages: sanitizeStages(job.stages),
-      result: projectJobResult(job.result, new Map()),
-    });
+    const rawJob = recordValue(value.job);
+    if (!rawJob || typeof value.jobId !== 'string') throw publicRemoteError();
+    const projectedJob = sanitizeJob(rawJob);
+    const rawResult = projectedJob.result;
+    projectedJob.result = projectJobResult(rawResult, new Map());
+    const artifacts = Array.isArray(value.artifacts)
+      ? value.artifacts.map(sanitizeArtifact).filter((artifact): artifact is ArtifactRecord => Boolean(artifact)).map((artifact) => ({ ...artifact, downloadUrl: null }))
+      : [];
     return {
       source: 'byteplus',
-      status: typeof value.status === 'string' ? value.status : projectedJob.status,
-      error: publicRemoteErrorMessage(value.error),
+      status: safeJobStatus(value.status, projectedJob.status),
+      error: publicRemoteErrorMessage(value.error) || projectedJob.error?.message,
       requestId: typeof value.requestId === 'string' ? value.requestId : input.requestId,
       elapsedMs: typeof value.elapsedMs === 'number' ? value.elapsedMs : 0,
       jobId: value.jobId,
       projectId: typeof value.projectId === 'string' ? value.projectId : projectedJob.projectId,
       job: projectedJob,
       stages: Array.isArray(value.stages) ? sanitizeStages(value.stages) : projectedJob.stages,
-      artifacts: Array.isArray(value.artifacts) ? value.artifacts.map((artifact) => {
-        const item = artifact as JobEnvelope['artifacts'][number];
-        return { ...item, downloadUrl: null };
-      }) : [],
+      artifacts,
       statusUrl: `/api/jobs/${encodeURIComponent(value.jobId)}`,
     };
   }

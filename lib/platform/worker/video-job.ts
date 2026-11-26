@@ -330,21 +330,22 @@ export async function runSeedReelVideoJob(
     });
     let assemblyArtifactId: string | undefined;
     let assemblyUrl: string | null = configured ? null : assembly.videoUrl;
-    if (configured) {
-      if (!assembly.outputBytes) throw new Error(assembly.error || 'Durable FFmpeg assembly artifact is unavailable');
+    if (configured && assembly.outputBytes) {
       const publishedAssembly = await publishBytes(adapter, job, 'video', assembly.outputBytes, 'video/mp4', `${job.jobId}.mp4`);
       if (!publishedAssembly.url) throw new Error('Signed assembled video delivery is unavailable');
       assemblyArtifactId = publishedAssembly.artifact.artifactId;
       artifactIds.push(assemblyArtifactId);
     }
-    stage(job, 'assembly', assemblyUrl || assemblyArtifactId
+    const assemblyReady = Boolean(assemblyUrl || assemblyArtifactId);
+    const assemblyError = assemblyReady ? undefined : assembly.error || 'Durable FFmpeg assembly artifact is unavailable';
+    stage(job, 'assembly', assemblyReady
       ? sceneErrors.length > 0 ? 'partial' : 'succeeded'
       : 'failed', {
       source: sourceFor(adapter),
       requestId: job.requestId,
       elapsedMs: assembly.elapsedMs,
       artifactIds: [...artifactIds],
-      ...(assemblyUrl || assemblyArtifactId ? {} : { error: { code: 'assembly_failed', message: assembly.error || 'Assembly failed' } }),
+      ...(assemblyError ? { error: { code: 'assembly_failed', message: assemblyError } } : {}),
     });
 
     const { outputBytes: _outputBytes, ...assemblyRecord } = assembly;
@@ -352,7 +353,7 @@ export async function runSeedReelVideoJob(
       videos: resultVideos,
       ...(sceneErrors.length > 0 ? { sceneErrors } : {}),
       ...(posterErrors.length > 0 ? { posterErrors } : {}),
-      assembly: { ...assemblyRecord, videoUrl: configured ? null : assemblyUrl, ...(assemblyArtifactId ? { artifactId: assemblyArtifactId } : {}) },
+      assembly: { ...assemblyRecord, videoUrl: configured ? null : assemblyUrl, ...(assemblyArtifactId ? { artifactId: assemblyArtifactId } : {}), ...(assemblyError ? { error: assemblyError } : {}) },
       generation: { duration, resolution },
     };
     if (configured) {
@@ -368,12 +369,16 @@ export async function runSeedReelVideoJob(
       artifactIds.push(manifest.artifact.artifactId);
     }
     job.artifacts = job.artifacts.map((artifact) => artifact);
-    job.status = sceneErrors.length > 0
-      ? 'partial'
-      : configured || resultVideos.every((video) => video.videoUrl)
-        ? 'succeeded'
-        : 'partial';
-    stage(job, 'assembly', job.status === 'succeeded' ? 'succeeded' : 'partial', { artifactIds: [...artifactIds] });
+    job.status = !assemblyReady
+      ? resultVideos.length > 0 ? 'partial' : 'failed'
+      : sceneErrors.length > 0
+        ? 'partial'
+        : configured || resultVideos.every((video) => video.videoUrl)
+          ? 'succeeded'
+          : 'partial';
+    if (assemblyReady) {
+      stage(job, 'assembly', job.status === 'succeeded' ? 'succeeded' : 'partial', { artifactIds: [...artifactIds] });
+    }
     await persist(adapter, job);
     return job;
   } catch (error) {

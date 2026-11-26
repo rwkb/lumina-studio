@@ -28,6 +28,7 @@ interface StepProductInputProps {
 export function StepProductInput({ onNavigate }: StepProductInputProps) {
   const product = useWizardStore((state) => state.product);
   const updateProduct = useWizardStore((state) => state.updateProduct);
+  const demoMode = useWizardStore((state) => state.demoMode);
   const setPlatformReferences = useWizardStore((state) => state.setPlatformReferences);
   const isComplete = isProductComplete(product);
 
@@ -47,6 +48,7 @@ export function StepProductInput({ onNavigate }: StepProductInputProps) {
       <div className="grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
         <ProductImageField
           imageUrl={product.imageUrl}
+          demoMode={demoMode}
           onChange={handleImageChange}
           onClear={() => {
             updateProduct({ imageUrl: null, imageSource: null });

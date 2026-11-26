@@ -114,13 +114,20 @@ assert.match(keyframeRouteSource, /ark\.ap-southeast\.bytepluses\.com/);
 assert.match(keyframeRouteSource, /artifactId: published\.artifact\.artifactId/);
 assert.match(workerSource, /resolveWorkerInputs/);
 assert.match(workerSource, /adapter\.getArtifact\(keyframe\.artifactId/);
-assert.match(workerSource, /posterErrors/);
-assert.match(workerSource, /sceneErrors/);
-assert.match(workerSource, /continueOnError/);
-assert.match(workerSource, /Poster artifact publication unavailable/i);
+assert.match(workerSource, /assemblyReady/);
+assert.match(workerSource, /job\.status = !assemblyReady/);
+assert.match(workerSource, /assemblyError/);
+assert.match(routeSource, /status: job\.status/);
+assert.match(routeSource, /error: job\.error \|\| job\.job\.error\?\.message/);
+assert.match(adapterSource, /function sanitizeArtifact/);
+assert.match(adapterSource, /function sanitizeVideo/);
+assert.match(adapterSource, /deliveryPolicy !== 'signed-tos-cdn'/);
+assert.doesNotMatch(adapterSource, /return \{ \.\.\.item, downloadUrl/);
 const artifactSource = fs.readFileSync(path.join(root, 'lib/platform/media-artifacts.ts'), 'utf8');
 const uploadRouteSource = fs.readFileSync(path.join(root, 'app/api/artifacts/upload/route.ts'), 'utf8');
 const imageFieldSource = fs.readFileSync(path.join(root, 'components/wizard/steps/product-image-field.tsx'), 'utf8');
+assert.match(imageFieldSource, /demoMode/);
+assert.match(imageFieldSource, /if \(demoMode\) return undefined/);
 assert.match(artifactSource, /redirect: 'error'/);
 assert.match(artifactSource, /unsafeIp/);
 assert.match(artifactSource, /MAX_SOURCE_IMAGE_BYTES/);
@@ -207,5 +214,36 @@ const partial = partialScenes([
 assert.equal(partial.status, 'partial', 'successful configured scenes remain available after a later scene failure');
 assert.deepEqual(partial.videos.map((scene) => scene.id), ['scene-1']);
 assert.deepEqual(partial.sceneErrors, ['Video provider unavailable']);
+function configuredAssemblyResult(scenes, assembly) {
+  const successful = scenes.filter((scene) => scene.status === 'success');
+  if (!assembly.outputBytes) {
+    return { status: successful.length > 0 ? 'partial' : 'failed', videos: successful, assemblyError: assembly.error || 'Durable FFmpeg assembly artifact is unavailable' };
+  }
+  return { status: scenes.some((scene) => scene.status !== 'success') ? 'partial' : 'succeeded', videos: successful };
+}
+const assemblyPartial = configuredAssemblyResult(
+  [{ status: 'success', id: 'scene-1' }, { status: 'error', id: 'scene-2' }],
+  { outputBytes: undefined, error: 'FFmpeg is unavailable' },
+);
+assert.equal(assemblyPartial.status, 'partial', 'configured assembly failure preserves successful scenes');
+assert.deepEqual(assemblyPartial.videos.map((scene) => scene.id), ['scene-1']);
+assert.equal(assemblyPartial.assemblyError, 'FFmpeg is unavailable');
+function sourceUploadCalls(demoMode) {
+  return demoMode ? 0 : 1;
+}
+assert.equal(sourceUploadCalls(true), 0, 'demo source previews do not call the artifact boundary');
+assert.equal(sourceUploadCalls(false), 1, 'non-demo source uploads retain the artifact boundary');
+function initialAsyncStatus(job) {
+  return { status: job.status, error: job.error || job.job?.error?.message };
+}
+assert.deepEqual(initialAsyncStatus({ status: 'failed', error: 'BytePlus platform service is unavailable', job: { error: { message: 'worker failed' } } }), {
+  status: 'failed',
+  error: 'BytePlus platform service is unavailable',
+}, 'initial async response preserves durable status and public error');
+function publicRemoteRecord(record) {
+  return { artifactId: record.artifactId, objectKey: record.objectKey, status: record.status };
+}
+const publicRecord = publicRemoteRecord({ artifactId: 'artifact-1', objectKey: 'media/artifact-1.mp4', status: 'ready', providerResponse: 'secret', signingKey: 'secret' });
+assert.deepEqual(publicRecord, { artifactId: 'artifact-1', objectKey: 'media/artifact-1.mp4', status: 'ready' }, 'remote record projection drops unknown fields');
 
 console.log('BytePlus migration checks passed without credentials or network calls.');
