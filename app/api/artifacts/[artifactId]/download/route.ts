@@ -11,17 +11,17 @@ export async function GET(
 ) {
   const startedAt = Date.now();
   const requestId = crypto.randomUUID();
+  const config = getPlatformConfig();
   const artifactId = params.artifactId;
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(artifactId)) {
-    return errorResponse(requestId, startedAt, 'Artifact ID is invalid', 400);
+    return errorResponse(requestId, startedAt, 'Artifact ID is invalid', 400, config.mode);
   }
 
   try {
-    const config = getPlatformConfig();
     const adapter = getPlatformAdapter(config);
     const delivery = await adapter.getArtifact(artifactId, requestId);
     if (!delivery || !delivery.downloadUrl || !isArtifactUrlAllowed(delivery.downloadUrl, config)) {
-      return errorResponse(requestId, startedAt, 'Artifact is not ready', 404);
+      return errorResponse(requestId, startedAt, 'Artifact is not ready', 404, config.mode);
     }
     return NextResponse.json({
       source: config.mode,
@@ -34,7 +34,7 @@ export async function GET(
       metadata: { adapter: config.mode, signed: config.mode === 'byteplus' },
     });
   } catch (error) {
-    if (isAdapterError(error)) return errorResponse(requestId, startedAt, error.publicMessage, error.statusCode);
-    return errorResponse(requestId, startedAt, 'Artifact delivery is unavailable', 503);
+    if (isAdapterError(error)) return errorResponse(requestId, startedAt, error.publicMessage, error.statusCode, config.mode);
+    return errorResponse(requestId, startedAt, 'Artifact delivery is unavailable', 503, config.mode);
   }
 }

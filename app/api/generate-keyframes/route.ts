@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     const config = getPlatformConfig({ demoMode });
     configured = config.mode === 'byteplus';
     if (configured && (!isConfiguredBytePlus(config) || !process.env.ARK_API_KEY)) {
-      return errorResponse(requestId, startedAt, config.configurationError || 'BytePlus keyframe generation is unavailable', 503);
+      return errorResponse(requestId, startedAt, config.configurationError || 'BytePlus keyframe generation is unavailable', 503, config.mode);
     }
     const isTargeted = regenerateIndex !== undefined;
     if (isTargeted && (!Number.isInteger(regenerateIndex) || regenerateIndex < 0 || regenerateIndex >= KEYFRAME_LABELS.length)) {

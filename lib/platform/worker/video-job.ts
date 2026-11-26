@@ -96,21 +96,34 @@ async function publishBytes(
   const artifact = upload.artifact;
   job.artifacts.push(artifact);
   await persist(adapter, job);
-  if (upload.uploadUrl) {
-    const response = await fetch(upload.uploadUrl, {
-      method: 'PUT',
-      headers: upload.uploadHeaders,
-      body: bytes,
-      signal: AbortSignal.timeout(PROVIDER_FETCH_TIMEOUT_MS),
-    });
-    if (!response.ok) throw new Error('Artifact upload failed');
+  try {
+    if (upload.uploadUrl) {
+      const response = await fetch(upload.uploadUrl, {
+        method: 'PUT',
+        headers: upload.uploadHeaders,
+        body: bytes,
+        signal: AbortSignal.timeout(PROVIDER_FETCH_TIMEOUT_MS),
+      });
+      if (!response.ok) throw new Error('Artifact upload failed');
+    }
+    const delivery = await adapter.getArtifact(artifact.artifactId, job.requestId);
+    const url = delivery?.downloadUrl && isArtifactUrlAllowed(delivery.downloadUrl, adapter.config)
+      ? delivery.downloadUrl
+      : null;
+    if (!url) throw new Error('Signed artifact delivery is unavailable');
+    artifact.status = 'ready';
+    if (delivery?.expiresAt) artifact.expiresAt = delivery.expiresAt;
+    await persist(adapter, job);
+    return { artifact, url };
+  } catch (error) {
+    artifact.status = 'failed';
+    try {
+      await persist(adapter, job);
+    } catch {
+      throw new Error('Artifact lifecycle could not be persisted');
+    }
+    throw error;
   }
-  const delivery = await adapter.getArtifact(artifact.artifactId, job.requestId);
-  const url = delivery?.downloadUrl && isArtifactUrlAllowed(delivery.downloadUrl, adapter.config)
-    ? delivery.downloadUrl
-    : null;
-  await persist(adapter, job);
-  return { artifact, url };
 }
 
 function unsafeIp(address: string): boolean {

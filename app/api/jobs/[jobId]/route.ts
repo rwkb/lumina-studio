@@ -10,15 +10,16 @@ export async function GET(
 ) {
   const startedAt = Date.now();
   const requestId = crypto.randomUUID();
+  const config = getPlatformConfig();
   const jobId = params.jobId;
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(jobId)) {
-    return errorResponse(requestId, startedAt, 'Job ID is invalid', 400);
+    return errorResponse(requestId, startedAt, 'Job ID is invalid', 400, config.mode);
   }
 
   try {
-    const adapter = getPlatformAdapter(getPlatformConfig());
+    const adapter = getPlatformAdapter(config);
     const result = await adapter.getJob(jobId, requestId);
-    if (!result) return errorResponse(requestId, startedAt, 'Job not found', 404);
+    if (!result) return errorResponse(requestId, startedAt, 'Job not found', 404, config.mode);
     return NextResponse.json({
       ...result,
       ...(result.job.result ? result.job.result : {}),
@@ -28,7 +29,7 @@ export async function GET(
       metadata: { ...(result.metadata || {}), adapter: adapter.config.mode },
     });
   } catch (error) {
-    if (isAdapterError(error)) return errorResponse(requestId, startedAt, error.publicMessage, error.statusCode);
-    return errorResponse(requestId, startedAt, 'Job status is unavailable', 503);
+    if (isAdapterError(error)) return errorResponse(requestId, startedAt, error.publicMessage, error.statusCode, config.mode);
+    return errorResponse(requestId, startedAt, 'Job status is unavailable', 503, config.mode);
   }
 }

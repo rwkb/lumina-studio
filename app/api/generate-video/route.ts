@@ -58,6 +58,7 @@ function validGenerationInput(
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
   const requestId = crypto.randomUUID();
+  let responseSource: 'demo' | 'local' | 'byteplus' = 'local';
   let body: Record<string, unknown>;
   try {
     body = await readBoundedJson(request);
@@ -97,6 +98,7 @@ export async function POST(request: NextRequest) {
     }
 
     const config = getPlatformConfig({ demoMode: demoMode === true });
+    responseSource = config.mode;
     const adapter = getPlatformAdapter(config);
     const boundedDuration = boundedNumber(duration, 60);
     const boundedResolution = boundedString(resolution, 32);
@@ -104,11 +106,20 @@ export async function POST(request: NextRequest) {
     const boundedSourceArtifactId = boundedString(sourceArtifactId, 128);
     if (config.mode === 'byteplus') {
       if (!isConfiguredBytePlus(config) || !adapter.dispatchJob) {
-        return errorResponse(requestId, startedAt, config.configurationError || 'BytePlus asynchronous job dispatch is unavailable', 503);
+        return errorResponse(requestId, startedAt, config.configurationError || 'BytePlus asynchronous job dispatch is unavailable', 503, config.mode);
       }
-      if (!boundedSourceArtifactId && (product.imageUrl?.startsWith('data:') || keyframes.some((keyframe) => keyframe.imageUrl.startsWith('data:')))) {
-        return errorResponse(requestId, startedAt, 'Configured BytePlus jobs require a source artifact reference', 400);
+      if (!boundedSourceArtifactId && product.imageUrl) {
+        return errorResponse(requestId, startedAt, 'Configured BytePlus jobs require a source artifact reference', 400, config.mode);
       }
+      const dispatchKeyframes = keyframes.map((keyframe) => ({
+        ...keyframe,
+        artifactId: boundedString(keyframe.artifactId, 128),
+        imageUrl: '',
+      }));
+      if (dispatchKeyframes.some((keyframe) => !keyframe.artifactId)) {
+        return errorResponse(requestId, startedAt, 'Configured BytePlus jobs require artifact references for every keyframe', 400, config.mode);
+      }
+      const dispatchProduct = { ...product, imageUrl: null };
 
       const job = await adapter.createOrResumeJob({
         projectId: boundedProjectId,
@@ -124,7 +135,7 @@ export async function POST(request: NextRequest) {
       if (job.status === 'queued' && job.job.result === undefined) {
         await adapter.dispatchJob({
           jobId: job.jobId,
-          payload: { keyframes, product, script, duration: boundedDuration, resolution: boundedResolution, sourceArtifactId: boundedSourceArtifactId },
+          payload: { keyframes: dispatchKeyframes, product: dispatchProduct, script, duration: boundedDuration, resolution: boundedResolution, sourceArtifactId: boundedSourceArtifactId },
         });
       }
       const statusUrl = stageUrl(request.url, job.jobId);
@@ -220,7 +231,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (isAdapterError(error)) {
       return NextResponse.json(
-        { source: 'byteplus', status: 'error', error: error.publicMessage, requestId, elapsedMs: Date.now() - startedAt },
+        { source: responseSource, status: 'error', error: error.publicMessage, requestId, elapsedMs: Date.now() - startedAt },
         { status: error.statusCode },
       );
     }

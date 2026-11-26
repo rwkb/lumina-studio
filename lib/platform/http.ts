@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import type { PlatformSource } from './contracts';
 
 export const MAX_PLATFORM_BODY_BYTES = 512 * 1024;
 
@@ -15,10 +16,11 @@ export function errorResponse(
   startedAt: number,
   error: string,
   status: number,
+  source: PlatformSource,
 ): NextResponse {
   return NextResponse.json(
     {
-      source: 'byteplus',
+      source,
       status: 'error',
       error,
       requestId,

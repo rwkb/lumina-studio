@@ -63,6 +63,7 @@ assert.equal(allowedArtifactUrl('http://cdn.example.test/artifacts/video.mp4', '
 
 const configSource = fs.readFileSync(path.join(root, 'lib/platform/config.ts'), 'utf8');
 const adapterSource = fs.readFileSync(path.join(root, 'lib/platform/byteplus-adapter.ts'), 'utf8');
+const httpSource = fs.readFileSync(path.join(root, 'lib/platform/http.ts'), 'utf8');
 assert.match(configSource, /parsed\.protocol !== 'https:'/);
 assert.match(adapterSource, /projectJobResult/);
 assert.match(adapterSource, /videoUrl: video\.artifactId/);
@@ -73,7 +74,7 @@ const clientSource = fs.readFileSync(path.join(root, 'components/wizard/steps/st
 assert.match(routeSource, /dispatchJob/);
 assert.match(routeSource, /status: 202/);
 assert.doesNotMatch(routeSource, /!isConfiguredBytePlus\(config\) \|\| !adapter\.dispatchJob \|\| process\.env\.ARK_API_KEY/, 'web dispatch does not require worker provider credentials');
-assert.match(routeSource, /product\.imageUrl\?\.startsWith\('data:'\)/, 'configured product data URLs require source artifacts');
+assert.match(routeSource, /!boundedSourceArtifactId && product\.imageUrl/, 'configured product URLs require source artifacts');
 assert.match(workerSource, /runSeedReelVideoJob/);
 assert.match(workerSource, /isArtifactUrlAllowed/);
 assert.match(workerSource, /providerResponse/);
@@ -90,6 +91,12 @@ assert.match(clientSource, /valid signed URL/);
 assert.match(clientSource, /statusUrlOverride/);
 assert.match(adapterSource, /safeUploadHeaders/);
 assert.doesNotMatch(adapterSource, /uploadHeaders: typeof value\.uploadHeaders/);
+assert.match(adapterSource, /PUBLIC_REMOTE_ERROR/);
+assert.doesNotMatch(adapterSource, /error: typeof value\.error/);
+assert.match(httpSource, /source: PlatformSource/);
+assert.match(routeSource, /dispatchKeyframes/);
+assert.match(routeSource, /imageUrl: ''/);
+assert.match(workerSource, /artifact\.status = 'ready'/);
 const scriptRouteSource = fs.readFileSync(path.join(root, 'app/api/generate-script/route.ts'), 'utf8');
 const keyframeRouteSource = fs.readFileSync(path.join(root, 'app/api/generate-keyframes/route.ts'), 'utf8');
 const videoGenerationSource = fs.readFileSync(path.join(root, 'lib/wizard/api/video-generation.ts'), 'utf8');

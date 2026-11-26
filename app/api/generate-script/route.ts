@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
     const config = getPlatformConfig({ demoMode });
     configured = config.mode === 'byteplus';
     if (config.mode === 'byteplus' && (!isConfiguredBytePlus(config) || !process.env.ARK_API_KEY)) {
-      return errorResponse(requestId, startedAt, config.configurationError || 'BytePlus script generation is unavailable', 503);
+      return errorResponse(requestId, startedAt, config.configurationError || 'BytePlus script generation is unavailable', 503, config.mode);
     }
     const script = await generateScript(product, variant, { demoMode, failClosed: config.mode === 'byteplus' });
     const elapsedMs = Date.now() - startedAt;
