@@ -212,7 +212,10 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
   const generatedVideos = useWizardStore((state) => state.generatedVideos);
   const setGeneratedVideos = useWizardStore((state) => state.setGeneratedVideos);
   const demoMode = useWizardStore((state) => state.demoMode);
+  const projectId = useWizardStore((state) => state.projectId);
+  const sourceArtifactId = useWizardStore((state) => state.sourceArtifactId);
   const setStageTelemetry = useWizardStore((state) => state.setStageTelemetry);
+  const setPlatformReferences = useWizardStore((state) => state.setPlatformReferences);
 
   const [isGenerating, setIsGenerating] = useState(generatedVideos.length === 0);
   const [isRegenerating, setIsRegenerating] = useState(false);
@@ -236,6 +239,39 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
       selectedKeyframeIds.includes(keyframe.id),
     );
 
+    const wait = (ms: number) => new Promise<void>((resolve) => {
+      const timeout = window.setTimeout(resolve, ms);
+      controller.signal.addEventListener('abort', () => window.clearTimeout(timeout), { once: true });
+    });
+
+    const readJob = async (statusUrl: string): Promise<Record<string, any>> => {
+      let delayMs = 1_000;
+      for (let attempt = 0; attempt < 60; attempt += 1) {
+        const response = await fetch(statusUrl, { signal: controller.signal });
+        if (!response.ok) throw new Error('Video job status is unavailable');
+        const data = await response.json() as Record<string, any>;
+        if (sequence !== requestSequence.current) return data;
+        const status = data.status || data.job?.status;
+        if (status === 'succeeded' || status === 'partial' || status === 'failed' || status === 'cancelled') return data;
+        await wait(delayMs);
+        delayMs = Math.min(Math.round(delayMs * 1.5), 5_000);
+      }
+      throw new Error('Video job polling timed out');
+    };
+
+    const mapVideos = (data: Record<string, any>): GeneratedVideo[] => {
+      const artifacts = Array.isArray(data.artifacts) ? data.artifacts : [];
+      const artifactUrls = new Map<string, string>();
+      artifacts.forEach((artifact: { artifactId?: string; downloadUrl?: string | null }) => {
+        if (artifact.artifactId && artifact.downloadUrl) artifactUrls.set(artifact.artifactId, artifact.downloadUrl);
+      });
+      const values = data.videos || data.result?.videos || data.job?.result?.videos || [];
+      return (Array.isArray(values) ? values : []).map((video: GeneratedVideo) => ({
+        ...video,
+        videoUrl: video.videoUrl || (video.artifactId ? artifactUrls.get(video.artifactId) : '') || '',
+      }));
+    };
+
     try {
       const response = await fetch('/api/generate-video', {
         method: 'POST',
@@ -245,32 +281,50 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
           product,
           script,
           demoMode,
+          projectId,
+          sourceArtifactId,
         }),
         signal: controller.signal,
       });
 
-      if (!response.ok) throw new Error('Failed to generate video');
-      const data = await response.json();
+      if (!response.ok && response.status !== 202) throw new Error('Failed to generate video');
+      let data = await response.json() as Record<string, any>;
+      if (sequence !== requestSequence.current) return;
+      if (data.jobId && data.statusUrl && !data.videos?.length) {
+        setPlatformReferences({ projectId: data.projectId, jobId: data.jobId });
+        data = await readJob(data.statusUrl);
+      }
       if (sequence !== requestSequence.current) return;
 
-      setGeneratedVideos(data.videos || []);
+      const videos = mapVideos(data);
+      if (data.jobId) {
+        setPlatformReferences({
+          projectId: data.projectId || data.job?.projectId,
+          jobId: data.jobId,
+          artifacts: (data.artifacts || data.job?.artifacts || []).map((artifact: { artifactId: string; kind?: string; downloadUrl?: string | null }) => ({
+            artifactId: artifact.artifactId,
+            kind: artifact.kind,
+            url: artifact.downloadUrl || undefined,
+          })),
+        });
+      }
+      if (videos.length === 0 && (data.status === 'failed' || data.job?.status === 'failed')) {
+        throw new Error(data.error || 'Video generation failed');
+      }
+      setGeneratedVideos(videos);
       const videoStage = {
         ...(data.metadata || {}),
-        source: data.source || data.metadata?.source || 'fallback',
-        status: data.status || data.metadata?.status || 'fallback',
-        error: data.error || data.metadata?.error,
+        source: data.source || data.job?.source || data.metadata?.source || 'fallback',
+        status: data.status || data.job?.status || data.metadata?.status || 'fallback',
+        error: data.error || data.job?.error?.message || data.metadata?.error,
         requestId: data.requestId || data.metadata?.requestId,
-        taskId: data.metadata?.taskIds?.[0],
+        taskId: data.metadata?.taskIds?.[0] || data.job?.stages?.find((stage: { stage: string }) => stage.stage === 'video')?.taskId,
         elapsedMs: data.elapsedMs ?? data.metadata?.elapsedMs,
         startedAt,
       };
       setStageTelemetry('video', videoStage);
-      if (data.assembly) {
-        setStageTelemetry('assembly', {
-          ...data.assembly,
-          startedAt,
-        });
-      }
+      const assembly = data.assembly || data.result?.assembly || data.job?.result?.assembly;
+      if (assembly) setStageTelemetry('assembly', { ...assembly, startedAt });
       onStatusChange?.(toAPIStatus(videoStage.source, videoStage.status));
     } catch (error) {
       if (controller.signal.aborted || sequence !== requestSequence.current) return;
@@ -301,10 +355,13 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
     keyframes,
     onStatusChange,
     product,
+    projectId,
     script,
     selectedKeyframeIds,
     setGeneratedVideos,
+    setPlatformReferences,
     setStageTelemetry,
+    sourceArtifactId,
   ]);
 
   useEffect(() => {

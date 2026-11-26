@@ -27,12 +27,18 @@ export interface CreateJobInput {
   metadata?: Record<string, string | number | boolean>;
 }
 
+export interface DispatchJobInput {
+  jobId: string;
+  payload: Record<string, unknown>;
+}
+
 export interface PlatformAdapter {
   readonly config: PlatformConfig;
   createArtifact(input: CreateArtifactInput): Promise<ArtifactUploadEnvelope>;
   getArtifact(artifactId: string, requestId: string): Promise<ArtifactDelivery | null>;
   getJob(jobId: string, requestId: string): Promise<JobEnvelope | null>;
   createOrResumeJob(input: CreateJobInput): Promise<JobEnvelope>;
+  dispatchJob?(input: DispatchJobInput): Promise<void>;
   updateJob?(job: JobRecord): Promise<void>;
 }
 

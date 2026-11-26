@@ -1,125 +1,47 @@
 # SeedReel
 
-AI-powered video generation wizard for fashion and cosmetics brands. Transform product images into stunning social media videos with elegant, premium aesthetics.
+SeedReel is a five-step product video wizard for fashion and cosmetics brands. It keeps a local/demo path for development and exposes a BytePlus-native adapter boundary for asynchronous Seedance work.
 
-## Features
+## Local development
 
-- **Multi-step Creation Wizard**: Guided 5-step workflow for video creation
-- **Product Input**: Drag-and-drop image upload with platform selection
-- **AI Script Generation**: Auto-generated scripts with hooks, body, and CTAs
-- **Keyframe Selection**: AI-generated keyframe suggestions
-- **Video Generation**: Mock AI video generation (BytePlus integration ready)
-- **Video Library**: Manage and filter your created videos
-- **Responsive Design**: Beautiful across desktop and mobile
-
-### Supported Platforms
-
-- TikTok
-- Instagram Reels
-- YouTube Shorts
-- Instagram Feed
-- Xiaohongshu
-- Custom dimensions
-
-### Style Presets
-
-- Clean Luxury
-- Soft Girl
-- UGC Authentic
-- Cinematic Product Hero
-- Minimal Editorial
-
-## Tech Stack
-
-- **Framework**: Next.js 14 (App Router)
-- **Styling**: Tailwind CSS
-- **UI Components**: shadcn/ui
-- **Animations**: Framer Motion
-- **State Management**: Zustand (with persistence)
-- **File Upload**: React Dropzone
-- **Icons**: Lucide React
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js 18+
-- npm or yarn
-
-### Installation
+Requirements: Node.js 18+ and npm.
 
 ```bash
-# Clone the repository
-git clone <repository-url>
-cd lumina-studio
-
-# Install dependencies
 npm install
-
-# Run development server
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) to view the application.
+Without `ARK_API_KEY`, the wizard selects the local adapter. The checked-in fallback script, four keyframes, selected-keyframe video records, telemetry, and playable MP4 remain available. The Zustand persistence name is `lumina-studio-wizard` and its state version remains `1`.
 
-### Build for Production
+## Migration architecture
+
+- IGA Pages is the intended web surface, subject to App Router and route-handler support verification.
+- BytePlus FaaS is the intended control plane for idempotent job creation, status reads, and dispatch.
+- RDS MySQL is the intended durable store for projects, jobs, stages, provider task IDs, and artifact metadata.
+- Private TOS is the intended artifact store. BytePlus CDN signed delivery URLs are resolved when job status is read.
+- ECS or a compatible container worker is the intended runtime for ordered Seedance polling and FFmpeg assembly.
+- ModelArk remains a server-only provider boundary. Browser code polls `/api/jobs/{jobId}` and never polls Seedance directly.
+
+In explicit `BYTEPLUS_PLATFORM_MODE=byteplus`, incomplete control-plane or artifact-delivery settings fail closed. Local `/generated/*` and checked-in `/fallbacks/*` URLs are compatibility-only and are not returned as configured production artifacts.
+
+`netlify.toml` and `@netlify/plugin-nextjs` remain only as local compatibility configuration until a provider-compatible BytePlus build is verified. They are not the recommended deployment target.
+
+## Verification
+
+Run the full no-credential local verification pass:
 
 ```bash
+npm run verify:byteplus-migration
+npm run verify:phase2-assets
+npm run typecheck
+npm run lint
 npm run build
-npm start
 ```
 
-## Project Structure
+Lint has the repository's existing five `no-img-element` warnings. These commands make no live provider request and do not verify deployment or account access.
 
-```
-├── app/                    # Next.js App Router pages
-│   ├── page.tsx           # Landing page
-│   ├── create/            # Wizard flow
-│   └── layout.tsx         # Root layout
-├── components/
-│   ├── ui/                # shadcn/ui components
-│   ├── shared/            # Shared components
-│   └── wizard/            # Wizard step components
-├── lib/
-│   └── wizard/            # State, types, mock data
-└── public/                # Static assets
-```
+## Deferred deployment work
 
-## Deployment
+The BytePlus region and account products, credentials and scoped IAM binding, FaaS limits, IGA Pages compatibility, RDS schema/networking, private TOS upload/signing, CDN range and signing behavior, ECS/container FFmpeg runtime, ModelArk endpoint/model/auth contract, ownership/authentication, cleanup timers, observability sinks, DNS cutover, and optional speech/TTS product remain unverified. No deployment, live smoke test, DNS cutover, credential validation, or provider verification has been performed.
 
-### Vercel (Recommended)
-
-```bash
-npm install -g vercel
-vercel
-```
-
-### Netlify
-
-```bash
-npm run build
-# Deploy the .next folder to Netlify
-```
-
-## Future Integrations
-
-This demo is prepared for integration with:
-
-- **BytePlus APIs**: Seed LLM, Seedream, Seedance for AI generation
-- **TikTok Shop**: Shoppable video functionality
-- **CDN**: Video storage and delivery
-
-Look for `// TODO: BACKEND` comments throughout the codebase for integration points.
-
-## Design System
-
-- Background: #F9F6F2 (Cream)
-- Card Background: #FFFFFF
-- Primary Accent: #E8B4B8 (Blush)
-- Text Primary: #2C2C2C
-- Border Radius: 2xl (16px)
-- Soft shadows throughout
-
-## License
-
-MIT
+See [`docs/byteplus-platform-migration.md`](docs/byteplus-platform-migration.md) for the deployment checklist and worker contract.

@@ -1,0 +1,31 @@
+{
+  "id": "FEAT-002",
+  "type": "feat",
+  "description": "Move long-running Seedance polling and FFmpeg assembly behind a worker-oriented job boundary, preserve the local immediate compatibility path, teach Step 4 to poll the additive job status contract, and document the unverified IGA Pages/FaaS/RDS/TOS/ECS/CDN deployment boundary.",
+  "status": "completed",
+  "steps": [
+    "Extract the existing ordered scene generation, bounded polling/retry behavior, trusted media checks, assembly, partial results, duration/resolution forwarding, and TTS-unavailable metadata into a reusable worker handler that persists stage/task/artifact records and publishes durable artifacts through the adapter interfaces.",
+    "Modify app/api/generate-video/route.ts to retain the current synchronous demo/local response while configured BytePlus mode creates/resumes an idempotent job, dispatches it, and returns 202 with jobId/statusUrl rather than polling Seedance or running FFmpeg inside the request.",
+    "Update StepGenerate and the source-image upload boundary to handle the additive asynchronous envelope, bounded polling/cancellation, signed source upload in configured mode, local preview, stale-response protection, and existing GeneratedVideo/telemetry presentation.",
+    "Keep app/generated/[filename] and local assembly restricted to local compatibility mode; enforce that configured final records contain only signed TOS/CDN URLs or no URL until ready.",
+    "Update README.md, INTEGRATION_GUIDE.md, and a focused migration/deployment checklist to make IGA Pages/FaaS/RDS/TOS/ECS-or-container/CDN the target architecture, list exact region/account/credential/runtime checks, remove Netlify from the recommended target, and state all deployment/live-provider work that remains deferred."
+  ],
+  "acceptance_criteria": [
+    "The browser never performs Seedance polling and the API request does not synchronously wait for provider tasks or FFmpeg in configured BytePlus mode.",
+    "The local/demo five-step wizard still returns the existing fallback script, four keyframes, selected-keyframe video records, telemetry, and playable checked-in MP4 without credentials.",
+    "Configured job completion persists provider task IDs and artifact keys server-side and resolves signed delivery URLs at status-read time; no local or raw provider URL is returned as a configured artifact.",
+    "StepGenerate handles both immediate and 202/job-status responses without changing the five-step UI, styling, selection rules, source/status/error metadata, or fallback behavior.",
+    "Documentation reports exact unresolved BytePlus checks and explicitly does not claim deployment, account access, region availability, credential validity, or live provider verification.",
+    "npm run verify:byteplus-migration, npm run verify:phase2-assets, npm run typecheck, npm run lint, and npm run build pass."
+  ],
+  "verification": [
+    "npm run verify:byteplus-migration",
+    "npm run verify:phase2-assets",
+    "npm run typecheck",
+    "npm run lint",
+    "npm run build",
+    "Manual local npm run dev demo-flow check with no ARK_API_KEY, confirming the existing five steps and fallback MP4 remain usable"
+  ],
+  "blocked_reason": null,
+  "findings": "Implemented FEAT-002. Changed areas: lib/platform/worker/video-job.ts adds the worker-oriented Seedance/FFmpeg orchestration boundary, ordered scene generation, bounded provider behavior, trusted media publication, stage/task/artifact persistence, signed video/poster/manifest delivery, and unavailable TTS metadata; lib/platform/contracts.ts, adapters.ts, and byteplus-adapter.ts add durable video results, asynchronous dispatch, worker updates, and status-time signed artifact resolution; app/api/generate-video/route.ts keeps the immediate local/demo envelope and returns 202 with an idempotent jobId/statusUrl in explicit configured BytePlus mode; app/api/jobs/[jobId]/route.ts exposes terminal job results; StepGenerate polls the additive job envelope with bounded cancellation/stale-response protection and preserves existing video/telemetry presentation; ProductImageField and StepProductInput request signed source-image upload while keeping the resized local preview and fallback; scripts/verify-byteplus-migration.js covers the worker, dispatch, 202, and client polling boundaries; README.md, INTEGRATION_GUIDE.md, and docs/byteplus-platform-migration.md document IGA Pages/FaaS/RDS/private TOS/ECS-or-container/CDN architecture, exact unresolved checks, and deferred deployment work. FEAT-001 integration assumptions consumed: getPlatformConfig/getPlatformAdapter, createOrResumeJob/getJob/createArtifact/getArtifact/updateJob, signed artifact URL policy, additive JobEnvelope/ArtifactRecord fields, existing route envelopes, lumina-studio-wizard key, STATE_VERSION=1, fallback assets, ordered prompts, targeted regeneration, source/status/error/task metadata, and local-only generated route/assembly compatibility. Verification: npm run verify:byteplus-migration passed without credentials or network calls; npm run verify:phase2-assets passed with 5 fallback JPEGs and one MP4; npm run typecheck passed; npm run lint passed with the existing five no-img-element warnings; npm run build passed. A dev server/manual browser flow was not started because the task forbids starting or restarting a shared server; no deployment or live provider call was made. Unresolved handoff checks: approved BytePlus region/account and product access, IGA Pages route support, FaaS limits and dispatch contract, RDS schema/networking/ownership, private TOS upload/signing, CDN signed delivery/range behavior, ECS/container worker plus FFmpeg/ffprobe runtime, scoped IAM/secrets, ModelArk endpoint/model/auth validity, source media format, cleanup/observability, and TTS availability. No .env or package-lock changes were made by FEAT-002; pre-existing worktree/task changes remain preserved."
+}

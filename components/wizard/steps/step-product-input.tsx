@@ -28,10 +28,13 @@ interface StepProductInputProps {
 export function StepProductInput({ onNavigate }: StepProductInputProps) {
   const product = useWizardStore((state) => state.product);
   const updateProduct = useWizardStore((state) => state.updateProduct);
+  const setPlatformReferences = useWizardStore((state) => state.setPlatformReferences);
   const isComplete = isProductComplete(product);
 
-  const handleImageChange = (imageUrl: string, source: ImageSource) =>
+  const handleImageChange = (imageUrl: string, source: ImageSource, sourceArtifactId?: string) => {
     updateProduct({ imageUrl, imageSource: source });
+    setPlatformReferences({ sourceArtifactId });
+  };
 
   return (
     <div>
@@ -45,7 +48,10 @@ export function StepProductInput({ onNavigate }: StepProductInputProps) {
         <ProductImageField
           imageUrl={product.imageUrl}
           onChange={handleImageChange}
-          onClear={() => updateProduct({ imageUrl: null, imageSource: null })}
+          onClear={() => {
+            updateProduct({ imageUrl: null, imageSource: null });
+            setPlatformReferences({ sourceArtifactId: undefined });
+          }}
         />
 
         <div className="flex flex-col gap-7">

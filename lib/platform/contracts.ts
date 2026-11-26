@@ -49,6 +49,28 @@ export interface StageRecord {
   updatedAt: string;
 }
 
+export interface JobVideoResult {
+  videos: Array<{
+    id: string;
+    title: string;
+    platform: string;
+    posterUrl: string;
+    videoUrl: string;
+    caption: string;
+    hashtags: string;
+    createdAt: string;
+    source?: PlatformSource;
+    status?: string;
+    error?: string;
+    requestId?: string;
+    taskId?: string;
+    elapsedMs?: number;
+    artifactId?: string;
+  }>;
+  assembly?: Record<string, unknown>;
+  generation?: { duration: number; resolution: string };
+}
+
 export interface JobRecord {
   jobId: string;
   projectId?: string;
@@ -63,6 +85,7 @@ export interface JobRecord {
   stages: StageRecord[];
   artifacts: ArtifactRecord[];
   metadata?: Record<string, string | number | boolean>;
+  result?: JobVideoResult;
 }
 
 export interface ArtifactDelivery {

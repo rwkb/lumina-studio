@@ -13,7 +13,7 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
 interface ProductImageFieldProps {
   imageUrl: string | null;
-  onChange: (imageUrl: string, source: ImageSource) => void;
+  onChange: (imageUrl: string, source: ImageSource, sourceArtifactId?: string) => void;
   onClear: () => void;
 }
 
@@ -23,6 +23,32 @@ function isHttpUrl(value: string): boolean {
     return url.protocol === 'http:' || url.protocol === 'https:';
   } catch {
     return false;
+  }
+}
+
+async function uploadSourceArtifact(dataUrl: string): Promise<string | undefined> {
+  try {
+    const blob = await fetch(dataUrl).then((response) => response.blob());
+    const response = await fetch('/api/artifacts/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'source-image', contentType: blob.type || 'image/jpeg', byteSize: blob.size }),
+    });
+    if (!response.ok) return undefined;
+    const envelope = await response.json() as {
+      artifact?: { artifactId?: string };
+      uploadUrl?: string;
+      uploadHeaders?: Record<string, string>;
+    };
+    if (!envelope.artifact?.artifactId || !envelope.uploadUrl) return undefined;
+    const upload = await fetch(envelope.uploadUrl, {
+      method: 'PUT',
+      headers: envelope.uploadHeaders,
+      body: blob,
+    });
+    return upload.ok ? envelope.artifact.artifactId : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -49,11 +75,11 @@ export function ProductImageField({ imageUrl, onChange, onClear }: ProductImageF
       if (!file) return;
 
       setIsProcessing(true);
-      // TODO: BACKEND - Upload the product photo to object storage so it survives across devices.
       fileToResizedDataUrl(file)
-        .then((dataUrl) => {
+        .then(async (dataUrl) => {
           setPreviewFailed(false);
-          onChange(dataUrl, 'upload');
+          const sourceArtifactId = await uploadSourceArtifact(dataUrl);
+          onChange(dataUrl, 'upload', sourceArtifactId);
         })
         .catch((cause: Error) => setError(cause.message))
         .finally(() => setIsProcessing(false));

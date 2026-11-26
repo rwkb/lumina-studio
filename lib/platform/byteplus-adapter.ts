@@ -115,10 +115,13 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
     if (!value.job || typeof value.job !== 'object') return null;
     const job = value.job as JobRecord;
     const artifacts = Array.isArray(value.artifacts)
-      ? value.artifacts.map((artifact) => {
+      ? await Promise.all(value.artifacts.map(async (artifact) => {
           const item = artifact as JobEnvelope['artifacts'][number];
-          return { ...item, downloadUrl: requiredUrl(item.downloadUrl, this.config.artifactDeliveryBaseUrl) || null };
-        })
+          const delivery = typeof item.artifactId === 'string'
+            ? await this.getArtifact(item.artifactId, requestId).catch(() => null)
+            : null;
+          return { ...item, downloadUrl: delivery?.downloadUrl || null };
+        }))
       : [];
     return {
       source: 'byteplus',
@@ -158,5 +161,25 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
       artifacts: Array.isArray(value.artifacts) ? value.artifacts as JobEnvelope['artifacts'] : [],
       statusUrl: `/api/jobs/${encodeURIComponent(value.jobId)}`,
     };
+  }
+
+  async dispatchJob(input: { jobId: string; payload: Record<string, unknown> }): Promise<void> {
+    this.ensureConfigured();
+    const base = this.config.controlPlaneBaseUrl as string;
+    await fetchJson(`${base}/jobs/${encodeURIComponent(input.jobId)}/dispatch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Idempotency-Key': input.jobId },
+      body: JSON.stringify(input.payload),
+    });
+  }
+
+  async updateJob(job: JobRecord): Promise<void> {
+    this.ensureConfigured();
+    const base = this.config.controlPlaneBaseUrl as string;
+    await fetchJson(`${base}/jobs/${encodeURIComponent(job.jobId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'X-Request-Id': job.requestId },
+      body: JSON.stringify({ job }),
+    });
   }
 }

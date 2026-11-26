@@ -21,6 +21,7 @@ export async function GET(
     if (!result) return errorResponse(requestId, startedAt, 'Job not found', 404);
     return NextResponse.json({
       ...result,
+      ...(result.job.result ? result.job.result : {}),
       requestId,
       elapsedMs: Date.now() - startedAt,
       statusUrl: new URL(`/api/jobs/${encodeURIComponent(jobId)}`, request.url).toString(),

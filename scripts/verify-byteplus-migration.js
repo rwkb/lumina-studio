@@ -26,6 +26,10 @@ for (const file of [
   'app/api/artifacts/upload/route.ts',
   'app/api/jobs/[jobId]/route.ts',
   'app/api/artifacts/[artifactId]/download/route.ts',
+  'lib/platform/worker/video-job.ts',
+  'app/api/generate-video/route.ts',
+  'components/wizard/steps/step-generate.tsx',
+  'docs/byteplus-platform-migration.md',
 ]) {
   assert.equal(fs.existsSync(path.join(root, file)), true, `${file} is present`);
 }
@@ -55,5 +59,15 @@ assert.equal(allowedArtifactUrl('/fallbacks/sample-video.mp4', 'byteplus', 'http
 assert.equal(allowedArtifactUrl('data:video/mp4;base64,AA==', 'byteplus', 'https://cdn.example.test/artifacts'), false, 'data URL is rejected');
 assert.equal(allowedArtifactUrl('https://ark.ap-southeast.bytepluses.com/video.mp4', 'byteplus', 'https://ark.ap-southeast.bytepluses.com'), false, 'raw provider delivery base is rejected');
 assert.equal(allowedArtifactUrl('https://cdn.example.test/artifacts/video.mp4', 'byteplus', 'https://cdn.example.test/artifacts'), true, 'configured signed delivery URL is allowed');
+
+const routeSource = fs.readFileSync(path.join(root, 'app/api/generate-video/route.ts'), 'utf8');
+const workerSource = fs.readFileSync(path.join(root, 'lib/platform/worker/video-job.ts'), 'utf8');
+const clientSource = fs.readFileSync(path.join(root, 'components/wizard/steps/step-generate.tsx'), 'utf8');
+assert.match(routeSource, /dispatchJob/);
+assert.match(routeSource, /status: 202/);
+assert.match(workerSource, /runSeedReelVideoJob/);
+assert.match(workerSource, /isArtifactUrlAllowed/);
+assert.match(clientSource, /statusUrl/);
+assert.match(clientSource, /attempt < 60/);
 
 console.log('BytePlus migration checks passed without credentials or network calls.');
