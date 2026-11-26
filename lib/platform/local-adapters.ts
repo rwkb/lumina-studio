@@ -1,0 +1,148 @@
+import { isArtifactUrlAllowed } from './artifact-url-policy';
+import type { PlatformConfig } from './config';
+import type {
+  ArtifactDelivery,
+  ArtifactRecord,
+  ArtifactUploadEnvelope,
+  JobEnvelope,
+  JobRecord,
+  StageRecord,
+} from './contracts';
+import {
+  PlatformAdapterError,
+  type CreateArtifactInput,
+  type CreateJobInput,
+  type PlatformAdapter,
+} from './adapters';
+
+const artifacts = new Map<string, ArtifactRecord>();
+const jobs = new Map<string, JobRecord>();
+const idempotentJobs = new Map<string, string>();
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+function localSource(config: PlatformConfig): 'local' | 'demo' {
+  return config.mode === 'demo' ? 'demo' : 'local';
+}
+
+function artifactUrl(record: ArtifactRecord): string | null {
+  if (record.status !== 'ready') return null;
+  if (record.objectKey.startsWith('fallbacks/')) return `/${record.objectKey}`;
+  return null;
+}
+
+function envelope(record: JobRecord): JobEnvelope {
+  return {
+    source: record.source,
+    status: record.status,
+    error: record.error?.message,
+    requestId: record.requestId,
+    elapsedMs: 0,
+    jobId: record.jobId,
+    projectId: record.projectId,
+    job: record,
+    stages: record.stages,
+    artifacts: record.artifacts.map((artifact) => ({
+      ...artifact,
+      downloadUrl: artifactUrl(artifact),
+    })),
+    statusUrl: `/api/jobs/${encodeURIComponent(record.jobId)}`,
+  };
+}
+
+function localArtifact(input: CreateArtifactInput, source: 'local' | 'demo'): ArtifactRecord {
+  const artifactId = input.artifactId || crypto.randomUUID();
+  const isVideo = input.kind === 'video';
+  const objectKey = isVideo ? 'fallbacks/sample-video.mp4' : `local/${artifactId}${input.filename ? `-${input.filename.replace(/[^a-zA-Z0-9_.-]/g, '')}` : ''}`;
+  const record: ArtifactRecord = {
+    artifactId,
+    projectId: input.projectId,
+    jobId: input.jobId,
+    kind: input.kind,
+    objectKey,
+    contentType: input.contentType,
+    byteSize: input.byteSize,
+    source,
+    status: isVideo ? 'ready' : 'pending',
+    deliveryPolicy: isVideo ? 'local-fallback' : 'local-compatibility',
+    createdAt: now(),
+  };
+  artifacts.set(artifactId, record);
+  return record;
+}
+
+export class LocalPlatformAdapter implements PlatformAdapter {
+  readonly config: PlatformConfig;
+
+  constructor(config: PlatformConfig) {
+    if (config.mode !== 'local' && config.mode !== 'demo') {
+      throw new PlatformAdapterError('Local adapter cannot be used for BytePlus mode', 500);
+    }
+    this.config = config;
+  }
+
+  async createArtifact(input: CreateArtifactInput): Promise<ArtifactUploadEnvelope> {
+    const startedAt = Date.now();
+    const source = localSource(this.config);
+    const artifact = localArtifact(input, source);
+    const downloadUrl = artifactUrl(artifact);
+    return {
+      source,
+      status: artifact.status === 'ready' ? 'success' : 'partial',
+      requestId: crypto.randomUUID(),
+      elapsedMs: Date.now() - startedAt,
+      artifact,
+      ...(downloadUrl && isArtifactUrlAllowed(downloadUrl, this.config) ? { uploadUrl: downloadUrl } : {}),
+      metadata: { adapter: source, localOnly: true },
+    };
+  }
+
+  async getArtifact(artifactId: string, requestId: string): Promise<ArtifactDelivery | null> {
+    const artifact = artifacts.get(artifactId);
+    if (!artifact) return null;
+    return { artifactId, downloadUrl: artifactUrl(artifact), expiresAt: artifact.expiresAt };
+  }
+
+  async getJob(jobId: string, _requestId: string): Promise<JobEnvelope | null> {
+    const job = jobs.get(jobId);
+    return job ? envelope(job) : null;
+  }
+
+  async createOrResumeJob(input: CreateJobInput): Promise<JobEnvelope> {
+    const existingId = idempotentJobs.get(input.idempotencyKey);
+    if (existingId) {
+      const existing = jobs.get(existingId);
+      if (existing) return envelope(existing);
+    }
+    const timestamp = now();
+    const job: JobRecord = {
+      jobId: crypto.randomUUID(),
+      projectId: input.projectId,
+      type: input.type,
+      status: 'queued',
+      source: localSource(this.config),
+      requestId: input.requestId,
+      idempotencyKey: input.idempotencyKey,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      stages: [],
+      artifacts: [],
+      metadata: input.metadata,
+    };
+    jobs.set(job.jobId, job);
+    idempotentJobs.set(input.idempotencyKey, job.jobId);
+    return envelope(job);
+  }
+
+  async updateJob(job: JobRecord): Promise<void> {
+    jobs.set(job.jobId, job);
+  }
+}
+
+export function resetLocalAdapterState(): void {
+  artifacts.clear();
+  jobs.clear();
+  idempotentJobs.clear();
+}

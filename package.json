@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "verify:byteplus-migration": "node scripts/verify-byteplus-migration.js",
     "verify:phase2-assets": "node scripts/verify-phase2-assets.js"
   },
   "dependencies": {

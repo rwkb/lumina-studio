@@ -1,0 +1,29 @@
+{
+  "id": "FEAT-001",
+  "type": "feat",
+  "description": "Create the server-only BytePlus platform boundary: serializable project/job/stage/artifact contracts, explicit demo/local/byteplus mode selection, strict artifact URL policy, local and configured-remote adapters, deterministic migration checks, and compatibility job/artifact endpoints.",
+  "status": "completed",
+  "steps": [
+    "Create lib/platform/contracts.ts, config.ts, adapters.ts, and artifact-url-policy.ts with additive envelopes and fail-closed BytePlus configuration.",
+    "Add local-adapters.ts and byteplus-adapter.ts. The local adapter must preserve demo assets and local development; the remote adapter must call only explicitly configured FaaS/TOS/CDN boundaries and never expose credentials.",
+    "Add POST /api/artifacts/upload, GET /api/jobs/[jobId], and the signed artifact download facade with bounded validation and existing request/metadata fields.",
+    "Add scripts/verify-byteplus-migration.js and the npm verification script. Cover no-credential mode, serialization/idempotency, demo fallback, and rejection of /generated, /fallbacks, data, and raw provider URLs in configured mode.",
+    "Extend lib/wizard/types.ts and store.ts with optional project/job/source-artifact references without changing the lumina-studio-wizard persistence key or STATE_VERSION=1."
+  ],
+  "acceptance_criteria": [
+    "No-credential and DEMO_MODE execution selects a local/demo adapter without making provider, FaaS, RDS, TOS, CDN, worker, or billing calls.",
+    "Configured BytePlus mode fails with a public configuration result when required control-plane or artifact-delivery settings are absent.",
+    "The artifact URL policy rejects local /generated URLs, fallback URLs, data URLs, and raw ModelArk URLs in configured mode and accepts only configured signed delivery URLs.",
+    "The job and artifact route envelopes retain source, status, error, requestId, elapsedMs, metadata, and additive job/artifact fields.",
+    "The deterministic migration verifier and npm run typecheck, npm run lint, and npm run build pass without credentials."
+  ],
+  "verification": [
+    "npm run verify:byteplus-migration",
+    "npm run verify:phase2-assets",
+    "npm run typecheck",
+    "npm run lint",
+    "npm run build"
+  ],
+  "blocked_reason": null,
+  "findings": "Implemented and locally verified. Changed areas: lib/platform/contracts.ts (serializable project/job/stage/artifact records and additive envelopes), lib/platform/config.ts (explicit demo/local/byteplus selection and fail-closed required settings), lib/platform/artifact-url-policy.ts (local fallback versus configured HTTPS delivery policy), lib/platform/adapters.ts (server-only adapter contracts), lib/platform/local-adapters.ts (process-local demo/local fallback adapter), lib/platform/byteplus-adapter.ts (configured FaaS/TOS/CDN boundary adapter with public errors and no credentials in records), lib/platform/index.ts and lib/platform/http.ts (adapter selection and bounded route helpers), app/api/artifacts/upload/route.ts, app/api/jobs/[jobId]/route.ts, app/api/artifacts/[artifactId]/download/route.ts (compatibility facades), scripts/verify-byteplus-migration.js and package.json (deterministic verification command), and additive references in lib/wizard/types.ts and lib/wizard/store.ts. FEAT-002 must consume PlatformConfig/getPlatformAdapter, PlatformAdapter createOrResumeJob/getJob/createArtifact/getArtifact, JobRecord/StageRecord/ArtifactRecord, JobEnvelope and ArtifactUploadEnvelope, plus isArtifactUrlAllowed; it should keep local/demo immediate compatibility and use the configured adapter for asynchronous worker jobs and signed artifact delivery. Verification results: npm run verify:byteplus-migration passed without credentials or network calls; npm run verify:phase2-assets passed with 5 fallback JPEGs and one MP4; npm run typecheck passed; npm run lint passed with the existing five no-img-element warnings; npm run build passed. Unresolved BytePlus-dependent checks remain: approved region/account and product access, FaaS control-plane URL and limits, IGA Pages route support, RDS/job persistence, private TOS upload/signing, CDN signed delivery/range behavior, ECS/container worker and FFmpeg runtime, scoped IAM/secrets, ModelArk endpoint/model/auth validity, and TTS availability. No deployment, push, live provider call, credential validation, or package-lock/.env change was performed."
+}

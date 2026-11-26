@@ -1,0 +1,68 @@
+import type {
+  ArtifactDelivery,
+  ArtifactRecord,
+  ArtifactUploadEnvelope,
+  JobEnvelope,
+  JobRecord,
+  ProjectRecord,
+  StageRecord,
+} from './contracts';
+import type { PlatformConfig } from './config';
+
+export interface CreateArtifactInput {
+  artifactId?: string;
+  projectId?: string;
+  jobId?: string;
+  kind: ArtifactRecord['kind'];
+  contentType: string;
+  byteSize?: number;
+  filename?: string;
+}
+
+export interface CreateJobInput {
+  projectId?: string;
+  type: JobRecord['type'];
+  requestId: string;
+  idempotencyKey: string;
+  metadata?: Record<string, string | number | boolean>;
+}
+
+export interface PlatformAdapter {
+  readonly config: PlatformConfig;
+  createArtifact(input: CreateArtifactInput): Promise<ArtifactUploadEnvelope>;
+  getArtifact(artifactId: string, requestId: string): Promise<ArtifactDelivery | null>;
+  getJob(jobId: string, requestId: string): Promise<JobEnvelope | null>;
+  createOrResumeJob(input: CreateJobInput): Promise<JobEnvelope>;
+  updateJob?(job: JobRecord): Promise<void>;
+}
+
+export interface AdapterErrorShape {
+  source: 'local' | 'demo' | 'byteplus';
+  status: 'error';
+  error: string;
+  requestId: string;
+  elapsedMs: number;
+  metadata?: Record<string, unknown>;
+}
+
+export class PlatformAdapterError extends Error {
+  readonly publicMessage: string;
+  readonly statusCode: number;
+
+  constructor(publicMessage: string, statusCode = 503) {
+    super(publicMessage);
+    this.name = 'PlatformAdapterError';
+    this.publicMessage = publicMessage;
+    this.statusCode = statusCode;
+  }
+}
+
+export function isAdapterError(error: unknown): error is PlatformAdapterError {
+  return error instanceof PlatformAdapterError;
+}
+
+export function stageUrl(requestUrl: string, jobId: string): string {
+  return new URL(`/api/jobs/${encodeURIComponent(jobId)}`, requestUrl).toString();
+}
+
+export type { ArtifactRecord, JobEnvelope, JobRecord, ProjectRecord, StageRecord };

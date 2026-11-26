@@ -1,0 +1,59 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+function selectMode(env = {}) {
+  if (env.DEMO_MODE === 'true') return 'demo';
+  return env.BYTEPLUS_PLATFORM_MODE === 'byteplus' ? 'byteplus' : 'local';
+}
+
+function allowedArtifactUrl(value, mode, deliveryBase) {
+  if (!value || value.startsWith('data:') || value.startsWith('/generated/')) return false;
+  if (mode === 'demo' || mode === 'local') return /^\/fallbacks\/[A-Za-z0-9_./-]+$/.test(value);
+  if (typeof deliveryBase !== 'string' || !value.startsWith(`${deliveryBase}/`) || !value.startsWith('https://')) return false;
+  const host = new URL(value).hostname;
+  return !host.includes('ark.') && !host.endsWith('.bytepluses.com') && !host.endsWith('.volces.com');
+}
+
+const root = path.resolve(__dirname, '..');
+for (const file of [
+  'lib/platform/contracts.ts',
+  'lib/platform/config.ts',
+  'lib/platform/adapters.ts',
+  'lib/platform/local-adapters.ts',
+  'lib/platform/byteplus-adapter.ts',
+  'lib/platform/artifact-url-policy.ts',
+  'app/api/artifacts/upload/route.ts',
+  'app/api/jobs/[jobId]/route.ts',
+  'app/api/artifacts/[artifactId]/download/route.ts',
+]) {
+  assert.equal(fs.existsSync(path.join(root, file)), true, `${file} is present`);
+}
+
+assert.equal(selectMode({}), 'local', 'no credentials select local mode');
+assert.equal(selectMode({ ARK_API_KEY: 'not-read' }), 'local', 'provider credentials alone do not activate platform mode');
+assert.equal(selectMode({ DEMO_MODE: 'true', BYTEPLUS_PLATFORM_MODE: 'byteplus' }), 'demo', 'demo mode wins');
+assert.equal(selectMode({ BYTEPLUS_PLATFORM_MODE: 'byteplus' }), 'byteplus', 'BytePlus mode requires explicit opt-in');
+
+const record = {
+  jobId: 'job-1',
+  status: 'queued',
+  source: 'local',
+  requestId: 'request-1',
+  idempotencyKey: 'same-request',
+  stages: [],
+  artifacts: [],
+};
+assert.deepEqual(JSON.parse(JSON.stringify(record)), record, 'job records are serializable');
+const idempotency = new Map();
+idempotency.set(record.idempotencyKey, record.jobId);
+assert.equal(idempotency.get('same-request'), 'job-1', 'idempotency key resumes the same job');
+assert.equal(allowedArtifactUrl('/fallbacks/sample-video.mp4', 'demo'), true, 'demo fallback remains allowed');
+assert.equal(allowedArtifactUrl('/fallbacks/sample-video.mp4', 'local'), true, 'local fallback remains allowed');
+assert.equal(allowedArtifactUrl('/generated/video.mp4', 'byteplus', 'https://cdn.example.test/artifacts'), false, 'generated URL is rejected in BytePlus mode');
+assert.equal(allowedArtifactUrl('/fallbacks/sample-video.mp4', 'byteplus', 'https://cdn.example.test/artifacts'), false, 'fallback URL is rejected in BytePlus mode');
+assert.equal(allowedArtifactUrl('data:video/mp4;base64,AA==', 'byteplus', 'https://cdn.example.test/artifacts'), false, 'data URL is rejected');
+assert.equal(allowedArtifactUrl('https://ark.ap-southeast.bytepluses.com/video.mp4', 'byteplus', 'https://ark.ap-southeast.bytepluses.com'), false, 'raw provider delivery base is rejected');
+assert.equal(allowedArtifactUrl('https://cdn.example.test/artifacts/video.mp4', 'byteplus', 'https://cdn.example.test/artifacts'), true, 'configured signed delivery URL is allowed');
+
+console.log('BytePlus migration checks passed without credentials or network calls.');

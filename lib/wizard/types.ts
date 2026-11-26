@@ -31,6 +31,12 @@ export type ImageSource = 'upload' | 'url';
 export type GenerationSource = 'byteplus' | 'fallback';
 export type GenerationStatus = 'success' | 'partial' | 'fallback' | 'error';
 
+export interface ArtifactReference {
+  artifactId: string;
+  kind?: 'source-image' | 'keyframe' | 'video' | 'poster' | 'manifest';
+  url?: string;
+}
+
 export interface GenerationMetadata {
   source: GenerationSource;
   status: GenerationStatus;
@@ -39,6 +45,11 @@ export interface GenerationMetadata {
   providerRequestId?: string;
   taskId?: string;
   elapsedMs?: number;
+  projectId?: string;
+  jobId?: string;
+  sourceArtifactId?: string;
+  artifactId?: string;
+  artifacts?: ArtifactReference[];
   tts?: {
     status: 'unavailable' | 'configured';
     error?: string;
@@ -91,6 +102,7 @@ export interface Keyframe extends Partial<GenerationMetadata> {
 }
 
 export interface GeneratedVideo extends Partial<GenerationMetadata> {
+  artifactId?: string;
   id: string;
   title: string;
   platform: Platform;

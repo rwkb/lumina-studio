@@ -1,0 +1,65 @@
+import type { PlatformMode } from './contracts';
+
+export interface PlatformConfig {
+  mode: PlatformMode;
+  region?: string;
+  controlPlaneBaseUrl?: string;
+  artifactUploadBaseUrl?: string;
+  artifactDeliveryBaseUrl?: string;
+  configurationError?: string;
+}
+
+export interface PlatformConfigInput {
+  demoMode?: boolean;
+  env?: NodeJS.ProcessEnv;
+}
+
+function cleanUrl(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return undefined;
+    return parsed.toString().replace(/\/$/, '');
+  } catch {
+    return undefined;
+  }
+}
+
+export function getPlatformConfig(input: PlatformConfigInput = {}): PlatformConfig {
+  const env = input.env || process.env;
+  if (input.demoMode || env.DEMO_MODE === 'true') return { mode: 'demo' };
+
+  const requestedMode = env.BYTEPLUS_PLATFORM_MODE;
+  if (requestedMode !== 'byteplus') {
+    return { mode: env.NODE_ENV === 'production' ? 'local' : 'local' };
+  }
+
+  const controlPlaneBaseUrl = cleanUrl(env.BYTEPLUS_CONTROL_PLANE_BASE_URL);
+  const artifactUploadBaseUrl = cleanUrl(env.BYTEPLUS_ARTIFACT_UPLOAD_BASE_URL);
+  const artifactDeliveryBaseUrl = cleanUrl(env.BYTEPLUS_ARTIFACT_DELIVERY_BASE_URL);
+  const region = env.BYTEPLUS_REGION?.trim();
+  const missing: string[] = [];
+  if (!controlPlaneBaseUrl) missing.push('BYTEPLUS_CONTROL_PLANE_BASE_URL');
+  if (!region) missing.push('BYTEPLUS_REGION');
+  if (!artifactUploadBaseUrl) missing.push('BYTEPLUS_ARTIFACT_UPLOAD_BASE_URL');
+  if (!artifactDeliveryBaseUrl) missing.push('BYTEPLUS_ARTIFACT_DELIVERY_BASE_URL');
+
+  return {
+    mode: 'byteplus',
+    region,
+    controlPlaneBaseUrl,
+    artifactUploadBaseUrl,
+    artifactDeliveryBaseUrl,
+    ...(missing.length > 0
+      ? { configurationError: `BytePlus platform configuration is incomplete (${missing.join(', ')})` }
+      : {}),
+  };
+}
+
+export function isConfiguredBytePlus(config: PlatformConfig): boolean {
+  return config.mode === 'byteplus' && !config.configurationError;
+}
+
+export function publicConfigurationError(config: PlatformConfig): string | undefined {
+  return config.mode === 'byteplus' ? config.configurationError : undefined;
+}

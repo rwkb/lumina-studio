@@ -10,6 +10,7 @@ import type {
   WizardStep,
   StageTelemetry,
   WizardTelemetry,
+  ArtifactReference,
 } from './types';
 
 // State version for migration handling
@@ -42,6 +43,10 @@ interface WizardState {
   selectedKeyframeIds: string[];
   generatedVideos: GeneratedVideo[];
   demoMode: boolean;
+  projectId?: string;
+  jobId?: string;
+  sourceArtifactId?: string;
+  artifacts: ArtifactReference[];
   telemetry: WizardTelemetry;
   goToStep: (step: WizardStep) => void;
   updateProduct: (patch: Partial<ProductDraft>) => void;
@@ -53,6 +58,12 @@ interface WizardState {
   toggleKeyframe: (id: string) => void;
   setGeneratedVideos: (videos: GeneratedVideo[]) => void;
   setDemoMode: (enabled: boolean) => void;
+  setPlatformReferences: (references: {
+    projectId?: string;
+    jobId?: string;
+    sourceArtifactId?: string;
+    artifacts?: ArtifactReference[];
+  }) => void;
   setStageTelemetry: (stage: keyof WizardTelemetry, telemetry: StageTelemetry) => void;
   resetWizard: () => void;
 }
@@ -116,6 +127,10 @@ export const useWizardStore = create<WizardState>()(
       selectedKeyframeIds: [],
       generatedVideos: [],
       demoMode: false,
+      projectId: undefined,
+      jobId: undefined,
+      sourceArtifactId: undefined,
+      artifacts: [],
       telemetry: {},
       goToStep: (step) => set({ currentStep: step }),
       updateProduct: (patch) =>
@@ -147,6 +162,7 @@ export const useWizardStore = create<WizardState>()(
         })),
       setGeneratedVideos: (generatedVideos) => set({ generatedVideos }),
       setDemoMode: (demoMode) => set({ demoMode }),
+      setPlatformReferences: (references) => set(references),
       setStageTelemetry: (stage, telemetry) =>
         set((state) => ({ telemetry: { ...state.telemetry, [stage]: telemetry } })),
       resetWizard: () =>
@@ -159,6 +175,10 @@ export const useWizardStore = create<WizardState>()(
           selectedKeyframeIds: [],
           generatedVideos: [],
           demoMode: false,
+          projectId: undefined,
+          jobId: undefined,
+          sourceArtifactId: undefined,
+          artifacts: [],
           telemetry: {},
         }),
     }),
@@ -174,6 +194,10 @@ export const useWizardStore = create<WizardState>()(
         selectedKeyframeIds: state.selectedKeyframeIds,
         generatedVideos: state.generatedVideos,
         demoMode: state.demoMode,
+        projectId: state.projectId,
+        jobId: state.jobId,
+        sourceArtifactId: state.sourceArtifactId,
+        artifacts: state.artifacts,
         telemetry: state.telemetry,
       }),
       onRehydrateStorage: () => (state, error) => {
