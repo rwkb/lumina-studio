@@ -1,0 +1,20 @@
+import { z } from 'zod';
+import { STYLE_PROFILE_IDS, type StyleLabel, type StyleProfileId } from './contract';
+
+export const styleProfileSchema = z.object({
+  id: z.enum(STYLE_PROFILE_IDS), label: z.string(), description: z.string(), swatchClass: z.string(),
+  visualPalette: z.string(), lighting: z.string(), camera: z.string(), motion: z.string(), pacing: z.string(), continuity: z.string(), negativePrompts: z.array(z.string()), fallbackPresentation: z.string(),
+});
+export type StyleProfile = z.infer<typeof styleProfileSchema> & { id: StyleProfileId; label: StyleLabel };
+const records: StyleProfile[] = [
+  { id: 'clean-luxury-v1', label: 'Clean Luxury', description: 'Warm neutrals, soft daylight, refined pacing', swatchClass: 'from-gold-100 via-gold-200 to-blush-300', visualPalette: 'warm ivory/taupe/gold', lighting: 'diffused daylight', camera: 'macro and symmetrical hero framing', motion: 'slow dolly/push', pacing: 'measured cuts', continuity: 'preserve packaging geometry/color', negativePrompts: ['clutter', 'harsh contrast', 'jitter', 'warped labels'], fallbackPresentation: 'neutral premium copy and generic preview disclosure' },
+  { id: 'soft-girl-v1', label: 'Soft Girl', description: 'Dreamy blush tones, gentle motion, playful beats', swatchClass: 'from-blush-100 via-blush-300 to-rose-300', visualPalette: 'blush/pastel palette', lighting: 'high-key soft light', camera: 'close/medium playful framing', motion: 'gentle float and small arcs', pacing: 'light rhythmic pacing', continuity: 'preserve product color under tint', negativePrompts: ['hard shadows', 'aggressive shake', 'neon oversaturation', 'deformed hands'], fallbackPresentation: 'playful localized copy and generic preview disclosure' },
+  { id: 'ugc-authentic-v1', label: 'UGC Authentic', description: 'Handheld, candid, feels like a real customer', swatchClass: 'from-ink-100 via-gold-100 to-blush-200', visualPalette: 'natural household palette', lighting: 'window/ambient light', camera: 'phone-like eye-level framing', motion: 'bounded handheld motion', pacing: 'conversational cuts', continuity: 'preserve product/hand continuity', negativePrompts: ['studio gloss', 'impossible stabilization', 'excessive shake', 'fake logos'], fallbackPresentation: 'first-person localized copy and generic preview disclosure' },
+  { id: 'cinematic-product-hero-v1', label: 'Cinematic Product Hero', description: 'Slow dolly moves, dramatic light, product first', swatchClass: 'from-ink-300 via-rose-400 to-gold-300', visualPalette: 'deep neutrals with controlled accents', lighting: 'dramatic key/rim light', camera: 'low-angle macro hero', motion: 'slow dolly/orbit', pacing: 'deliberate pacing', continuity: 'lock product identity and reflections', negativePrompts: ['flat light', 'fast whip pans', 'busy backgrounds', 'text/logos'], fallbackPresentation: 'dramatic localized copy and generic preview disclosure' },
+  { id: 'minimal-editorial-v1', label: 'Minimal Editorial', description: 'Magazine-grade framing with generous negative space', swatchClass: 'from-background via-ink-200 to-ink-300', visualPalette: 'restrained monochrome/brand palette', lighting: 'even studio light', camera: 'geometric off-center framing', motion: 'minimal linear motion', pacing: 'sparse cuts', continuity: 'lock layout and product scale', negativePrompts: ['clutter', 'decorative particles', 'camera shake', 'warped typography'], fallbackPresentation: 'concise localized copy and generic preview disclosure' },
+];
+records.forEach((record) => styleProfileSchema.parse(record));
+export const STYLE_PROFILES: readonly StyleProfile[] = Object.freeze(records.map((record) => Object.freeze(record)));
+export const STYLE_PROFILE_REGISTRY: Readonly<Record<StyleProfileId, StyleProfile>> = Object.freeze(Object.fromEntries(STYLE_PROFILES.map((profile) => [profile.id, profile])) as Record<StyleProfileId, StyleProfile>);
+export function getStyleProfile(id: StyleProfileId): StyleProfile { return STYLE_PROFILE_REGISTRY[id]; }
+export function getStyleProfileByLabel(label: StyleLabel): StyleProfile { return STYLE_PROFILES.find((profile) => profile.label === label) as StyleProfile; }

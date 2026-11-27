@@ -1,7 +1,13 @@
 'use client';
+'use client';
 
+import { useEffect, useState } from 'react';
 import { useWizardStore, isProductComplete } from '@/lib/wizard/store';
 import { PLATFORMS, VIDEO_DURATIONS, LANGUAGES, type Platform, type VideoDuration, type Language, type ImageSource } from '@/lib/wizard/types';
+import { PLATFORM_PROFILES } from '@/lib/selection/platform-profiles';
+import { SELECTION_CONTRACT_VERSION } from '@/lib/selection/contract';
+import { fetchSelectionAvailability } from '@/lib/wizard/api/selection-availability';
+import type { SelectionAvailability } from '@/lib/selection/availability';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -29,6 +35,38 @@ export function StepProductInput({ onNavigate }: StepProductInputProps) {
   const product = useWizardStore((state) => state.product);
   const updateProduct = useWizardStore((state) => state.updateProduct);
   const demoMode = useWizardStore((state) => state.demoMode);
+  const [availability, setAvailability] = useState<SelectionAvailability | null>(null);
+  const [availabilityLoading, setAvailabilityLoading] = useState(true);
+  const [availabilityError, setAvailabilityError] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    setAvailabilityLoading(true);
+    setAvailabilityError(false);
+    fetchSelectionAvailability(demoMode, controller.signal)
+      .then((value) => {
+        if (value.contractVersion !== SELECTION_CONTRACT_VERSION) throw new Error('contract version mismatch');
+        setAvailability(value);
+      })
+      .catch((error) => {
+        if ((error as Error).name !== 'AbortError') setAvailabilityError(true);
+      })
+      .finally(() => setAvailabilityLoading(false));
+    return () => controller.abort();
+  }, [demoMode]);
+  const configuredChoiceDisabled = !demoMode && (availabilityLoading || availabilityError || availability?.contractVersion !== SELECTION_CONTRACT_VERSION);
+  const profileForPlatform = (platform: Platform) => PLATFORM_PROFILES.find((profile) => profile.label === platform);
+  const profileBlocked = (platform: Platform) => {
+    if (demoMode || !availability) return false;
+    const profile = profileForPlatform(platform);
+    const status = profile ? availability.profiles[profile.id]?.status : undefined;
+    return status === 'decision-required' || status === 'capability-unavailable';
+  };
+  const durationBlocked = (duration: VideoDuration) => {
+    if (demoMode || !availability || availabilityLoading || availabilityError) return false;
+    const profile = profileForPlatform(product.platform);
+    const profileAvailability = profile ? availability.profiles[profile.id] : undefined;
+    return duration === '60s' && profileAvailability?.status === 'decision-required';
+  };
   const setPlatformReferences = useWizardStore((state) => state.setPlatformReferences);
   const isComplete = isProductComplete(product);
 
@@ -44,6 +82,12 @@ export function StepProductInput({ onNavigate }: StepProductInputProps) {
         title="Tell us about your product"
         description="Add a hero photo and a few details. We will use them to write the script, storyboard the shots, and style the video."
       />
+
+      {configuredChoiceDisabled && (
+        <p className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" role="status">
+          Selection availability could not be verified. Configured generation choices are disabled until it is available.
+        </p>
+      )}
 
       <div className="grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
         <ProductImageField
@@ -93,13 +137,14 @@ export function StepProductInput({ onNavigate }: StepProductInputProps) {
               <Select
                 value={product.platform}
                 onValueChange={(value) => updateProduct({ platform: value as Platform })}
+                disabled={configuredChoiceDisabled}
               >
                 <SelectTrigger id="platform" className="h-12 rounded-xl border-input bg-background text-ink-900">
                   <SelectValue placeholder="Choose a platform" />
                 </SelectTrigger>
                 <SelectContent className="rounded-xl">
                   {PLATFORMS.map((platform) => (
-                    <SelectItem key={platform} value={platform} className="rounded-lg">
+                    <SelectItem key={platform} value={platform} disabled={profileBlocked(platform)} className="rounded-lg">
                       {platform}
                     </SelectItem>
                   ))}
@@ -114,13 +159,14 @@ export function StepProductInput({ onNavigate }: StepProductInputProps) {
               <Select
                 value={product.duration}
                 onValueChange={(value) => updateProduct({ duration: value as VideoDuration })}
+                disabled={configuredChoiceDisabled}
               >
                 <SelectTrigger id="duration" className="h-12 rounded-xl border-input bg-background text-ink-900">
                   <SelectValue placeholder="Choose duration" />
                 </SelectTrigger>
                 <SelectContent className="rounded-xl">
                   {VIDEO_DURATIONS.map((duration) => (
-                    <SelectItem key={duration} value={duration} className="rounded-lg">
+                    <SelectItem key={duration} value={duration} disabled={durationBlocked(duration)} className="rounded-lg">
                       {duration}
                     </SelectItem>
                   ))}

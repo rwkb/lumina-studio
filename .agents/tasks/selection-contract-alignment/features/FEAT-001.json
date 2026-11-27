@@ -1,0 +1,28 @@
+{
+  "id": "FEAT-001",
+  "type": "feat",
+  "description": "Create the server-safe selection domain and route/UI validation boundary. Preserve the existing labels, five-step wizard, lumina-studio-wizard version 1 persistence, and explicit mode separation while making invalid or decision-gated selections fail closed.",
+  "status": "completed",
+  "steps": [
+    "Add the locked test/tooling configuration and scripts needed by the specification, preserving the pre-existing package-lock.json change rather than replacing it; keep tests noncredentialed by default.",
+    "Create lib/selection/contract.ts, platform-profiles.ts, style-profiles.ts, and decision-gates.ts as the only runtime option/profile registry. Export selection-v1, the six existing platform labels, five styles, three durations, three languages/locales, canonical keyframe labels, defaults, Zod schemas, exact SEL-007/SEL-008 profile records, and unresolved DEC-001/002/003/005/006/008 gates with safe interim behavior. Convert lib/wizard/types.ts and lib/wizard/options.ts to compatibility projections/re-exports and keep style-preset-picker.tsx on the existing visual classes.",
+    "Create bounded request schemas and shared public error helpers. Migrate generate-script, generate-keyframes, and generate-video to bounded JSON parsing, canonical selection/keyframe order and count validation, strict demoMode, Unicode/aggregate limits, conflict rejection for legacy duration/resolution, and the common source/platformMode/status/error/requestId/elapsedMs envelope before adapter/provider acquisition.",
+    "Create lib/selection/normalize.ts and integrate it into the Zustand merge in lib/wizard/store.ts without changing the persistence key or version. Normalize invalid selections, steps, custom fields, IDs, keyframes, scripts, artifacts, telemetry, stale URLs, and cross-reference dependencies as one boundary; set demoMode to saved.demoMode === true and retain only bounded known artifact records without signed URLs.",
+    "Implement step-1 availability loading and the redacted no-store GET /api/selection-availability projection through lib/selection/availability.ts, lib/wizard/api/selection-availability.ts, and app/api/selection-availability/route.ts. Reuse the decision/capability/planner admission interfaces, report demo as preview-only, and disable configured choices accessibly during loading/error/version mismatch; if DEC-003 is unresolved, preserve Custom values/schema and show disabled messaging rather than enabling generation.",
+    "Add focused unit, route integration, browser, and accessibility coverage for registry/profile completeness, public errors, no-call validation, persisted normalization, five-step compatibility, availability redaction/revalidation, and the unresolved decision states. Record the selected gates and safe interim in .kiro/specs/selection-contract-alignment/decisions/ without inventing approvals or provider facts."
+  ],
+  "acceptance_criteria": [
+    "The runtime contract is the only source for labels, profile IDs, locales, durations, and canonical keyframe order, while current UI labels and five-step styling remain unchanged.",
+    "Malformed/unknown/conflicting generation requests return the shared public error envelope before any adapter or provider call; video does not accept trusted client duration/resolution overrides.",
+    "Version-1 hydration keeps lumina-studio-wizard and version 1, safely clears invalid and inconsistent state, strips signed URLs, and retains valid legacy records.",
+    "Availability is bounded, redacted, private no-store, decision/capability derived, and advisory; request-time validation remains authoritative. Unresolved gates visibly disable configured work and make zero provider calls."
+  ],
+  "verification": [
+    "Run npm run test:unit and confirm contract, profile, normalization, public-error, and availability unit tests pass.",
+    "Run npm run test:integration and confirm generation-validation and selection-availability tests pass with zero provider calls on rejected requests.",
+    "Run npm run test:browser and confirm wizard-selection and accessibility tests preserve five steps and safe disabled states.",
+    "Run npm run typecheck, npm run lint, and npm run build; lint may retain the five documented no-img-element warnings."
+  ],
+  "blocked_reason": null,
+  "findings": "Implemented the server-safe selection-v1 registry, exact SEL-007/SEL-008 product profiles, unresolved DEC-001/002/003/005/006/008 gates, bounded request schemas, shared public errors, version-1 hydration normalization, redacted no-store availability route/client, and accessible step-1 safe gating. Added Vitest/jsdom/Testing Library and Playwright configuration plus focused unit, integration, browser, and assembly harness tests. Explicit demo validation made zero fetch calls in integration coverage. Safe interim decisions are recorded in .kiro/specs/selection-contract-alignment/decisions/unresolved-gates.md; no provider or IGA facts were invented. Verification results: `npm run test:unit` passed (5 files, 9 tests); `npm run test:integration` passed (3 files, 5 tests); `npm run test:browser` passed (2 files, 2 tests); `npm run typecheck` passed; `npm run lint` passed with the five existing no-img-element warnings; `npm run build` passed. No deployment, secret mutation, environment mutation, or credentialed provider call was performed.",
+}

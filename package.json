@@ -9,7 +9,14 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "verify:byteplus-migration": "node scripts/verify-byteplus-migration.js",
-    "verify:phase2-assets": "node scripts/verify-phase2-assets.js"
+    "verify:phase2-assets": "node scripts/verify-phase2-assets.js",
+    "test:unit": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration",
+    "test:assembly": "vitest run tests/assembly",
+    "test:browser": "vitest run tests/browser",
+    "test:demo-no-network": "vitest run tests/integration/demo-no-network.test.ts",
+    "verify:selection-traceability": "node scripts/verify-selection-traceability.mjs",
+    "verify:iga-readiness": "node scripts/verify-iga-readiness.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",
@@ -76,5 +83,13 @@
     "vaul": "^0.9.9",
     "zod": "^3.23.8",
     "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.45.3",
+    "@testing-library/jest-dom": "^6.4.8",
+    "@testing-library/react": "^14.3.1",
+    "@vitest/coverage-v8": "^1.6.0",
+    "jsdom": "^24.1.1",
+    "vitest": "^1.6.0"
   }
 }

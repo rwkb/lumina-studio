@@ -2,8 +2,7 @@
 
 import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
-import { FALLBACK_VIDEO_URL } from './fallback-data';
-import { isStaleGeneratedUrl } from './media-url';
+import { normalizePersistedState } from '@/lib/selection/normalize';
 import type {
   GeneratedVideo,
   Keyframe,
@@ -207,30 +206,11 @@ export const useWizardStore = create<WizardState>()(
         telemetry: state.telemetry,
       }),
       merge: (persisted, current) => {
-        const saved = persisted as Partial<WizardState> | undefined;
-        const videos: GeneratedVideo[] = saved?.generatedVideos ?? current.generatedVideos;
-        return {
-          ...current,
-          ...saved,
-          generatedVideos: videos.map((video): GeneratedVideo =>
-            isStaleGeneratedUrl(video.videoUrl)
-              ? video.source === 'byteplus'
-                ? {
-                    ...video,
-                    videoUrl: '',
-                    status: 'error',
-                    error: 'Stored BytePlus artifact URL is no longer valid',
-                  }
-                : {
-                    ...video,
-                    videoUrl: FALLBACK_VIDEO_URL,
-                    source: 'fallback',
-                    status: 'fallback',
-                    error: 'Stored assembly URL is no longer served',
-                  }
-              : video,
-          ),
-        };
+        const normalized = normalizePersistedState(persisted, current);
+        if (normalized.issues.length > 0 && process.env.NODE_ENV !== 'production') {
+          console.warn('Wizard state normalized at the persistence boundary', normalized.issues.join(', '));
+        }
+        return normalized.state;
       },
       onRehydrateStorage: () => (state, error) => {
         // Handle hydration errors gracefully
