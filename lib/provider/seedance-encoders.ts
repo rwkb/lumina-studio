@@ -9,6 +9,7 @@ export interface PlannedSceneInput {
   requestedDurationSeconds: number;
   prompt: string;
   imageUrl: string;
+  output: { aspectRatio: string; width: number; height: number; providerResolution: string };
 }
 
 export interface EncodedSeedanceTask {
@@ -20,7 +21,7 @@ export interface EncodedSeedanceTask {
 
 export function encodeSeedanceScene(scene: PlannedSceneInput, capability: SeedanceCapabilityManifest): EncodedSeedanceTask {
   if (capability.taskCreate.encoder !== SEEDANCE_CONTENT_ENCODER || capability.imageInput.encoder !== SEEDANCE_CONTENT_ENCODER) throw new Error('provider_capability_unverified');
-  const output = capability.outputs[0];
+  const output = capability.outputs.find((candidate) => candidate.aspectRatio === scene.output.aspectRatio && candidate.width === scene.output.width && candidate.height === scene.output.height && candidate.providerResolution === scene.output.providerResolution);
   if (!output) throw new Error('provider_capability_unverified');
   if (!Number.isFinite(scene.requestedDurationSeconds) || !scene.imageUrl.startsWith('https://')) throw new Error('invalid_seedance_scene');
   return {

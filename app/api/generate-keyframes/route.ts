@@ -5,7 +5,7 @@ import { KEYFRAME_LABELS, type ProductDraft, type VideoScript } from '@/lib/wiza
 import { getPlatformAdapter } from '@/lib/platform';
 import { getPlatformConfig, isConfiguredBytePlus } from '@/lib/platform/config';
 import { isArtifactUrlAllowed } from '@/lib/platform/artifact-url-policy';
-import { publicErrorResponse, readBoundedJson } from '@/lib/platform/http';
+import { publicErrorResponse, readBoundedJson, isBoundedBodyError } from '@/lib/platform/http';
 import { fetchTrustedImage, uploadArtifactBytes } from '@/lib/platform/media-artifacts';
 import { resolveSelection } from '@/lib/selection/contract';
 import { selectionGate } from '@/lib/selection/gates';
@@ -33,8 +33,8 @@ export async function POST(request: NextRequest) {
       generationProduct = { ...product, imageUrl: source.downloadUrl };
     }
     const result = regenerateIndex !== undefined
-      ? await regenerateKeyframe(generationProduct, script as VideoScript, regenerateIndex, { demoMode, failClosed: configured })
-      : await generateKeyframes(generationProduct, script as VideoScript, { demoMode, failClosed: configured });
+      ? await regenerateKeyframe(generationProduct, script as VideoScript, regenerateIndex, { demoMode: demoMode || config.mode !== 'byteplus', failClosed: configured })
+      : await generateKeyframes(generationProduct, script as VideoScript, { demoMode: demoMode || config.mode !== 'byteplus', failClosed: configured });
     let responseKeyframes = result.keyframes;
     if (configured && responseKeyframes.length > 0) {
       const providerHosts = (process.env.SEEDREEL_PROVIDER_HOST_ALLOWLIST || '').split(',').map((item) => item.trim()).filter(Boolean);
@@ -48,7 +48,8 @@ export async function POST(request: NextRequest) {
     }
     const elapsedMs = Date.now() - startedAt; const metadata = { source: result.source, platformMode: config.mode, status: result.status, ...(result.source === 'fallback' ? { fulfillment: 'preview-only' as const, resolved: 'generic-preview-v1', degradationCode: 'demo_asset_not_selection_aligned' } : {}), error: result.error, requestId: result.requestId || requestId, elapsedMs };
     return NextResponse.json({ success: result.source === 'byteplus', keyframes: responseKeyframes, keyframe: regenerateIndex !== undefined ? responseKeyframes[0] : undefined, regenerateIndex: regenerateIndex !== undefined ? regenerateIndex : undefined, source: result.source, platformMode: config.mode, status: result.status, error: result.error, requestId, elapsedMs, usedFallback: result.fallbackCount > 0, fallbackCount: result.fallbackCount, successCount: result.successCount, errorDetails: result.errorDetails, metadata });
-  } catch {
+  } catch (error) {
+    if (isBoundedBodyError(error)) return publicErrorResponse(requestId, startedAt, 'invalid_body', error.message, 400, 'local');
     return publicErrorResponse(requestId, startedAt, configured ? 'generation_failed' : 'fallback_unavailable', configured ? 'Configured keyframe generation failed.' : 'Failed to generate keyframes.', configured ? 503 : 500, configured ? 'byteplus' : 'local');
   }
 }

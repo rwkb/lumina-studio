@@ -30,6 +30,17 @@
   ],
   "blocked_reason": null,
   "findings": "FEAT-003 is complete with configured video still fail-closed because DEC-001/002/003/005/006/007/008 and provider/execution evidence remain unresolved. Added strict redacted capability loaders, named Seedance boundaries, deterministic total-duration planner/admission, plan-bound durable worker and xfade assembly semantics, disabled non-disclosing resume, HTTPS image attestation, additive redacted telemetry/projections, and read-only traceability/IGA checks. Existing unrelated untracked .agents/.kiro files and .iga/project.json were preserved. No credentialed smoke, deployment, secret/environment mutation, or provider call was run. Exact final verification command chain: `npm run test:unit; npm run test:integration; npm run test:assembly; npm run test:browser; npm run test:demo-no-network; npm run verify:selection-traceability; npm run verify:iga-readiness; npm run verify:byteplus-migration; npm run verify:phase2-assets; npm run typecheck; npm run lint; npm run build; git diff --check`. Results: all commands exited 0; unit 14 files/31 tests passed; integration 8 files/11 tests passed; assembly 2 files/2 tests passed; browser 4 files/4 tests passed; demo-no-network 1 file/1 test passed; traceability passed with 16 implementation boundaries; IGA passed read-only with execution facts explicitly unknown/blocking; migration and phase-2 asset checks passed; typecheck passed; lint passed with the five pre-existing no-img-element warnings; build passed; git diff --check passed.",
+  "reviewFindingsAddressed": [
+    "Local script and keyframe routes remain preview-only unless configured provider mode is active; direct local ModelArk access stays disabled while DEC-006 is unresolved.",
+    "Configured Seedance dispatch now requires explicit reviewed evidence, binds the immutable plan output exactly, and rejects unapproved encoder/output manifests.",
+    "Availability runs the same exact-output planner and execution-admission checks as dispatch and does not advertise blocked evidence.",
+    "Malformed and oversized generation bodies return the shared 400 invalid_body envelope before adapter/provider acquisition.",
+    "Persistence normalization strips signed media URLs and clears downstream job, artifact, telemetry, and generated-output references when their chain is invalid.",
+    "Artifact readiness requires observed content type, byte size, magic bytes, and SHA-256 attestation, and adapters compare-and-set the terminal transition.",
+    "Configured worker execution is durable-batched with persisted task IDs, scene status, checkpoints, and no assembly until every stored-plan scene succeeds.",
+    "Remote job and result projections preserve bounded selection, scene, fulfillment, degradation, assembly measurement, checkpoint, and telemetry fields without provider secrets.",
+    "Credentialed Seedance smoke is opt-in, sends the supplied image, polls a task, validates MP4 output, and writes only redacted evidence outside the repository."
+  ],
   "verification_results": {
     "commands": [
       "npm run test:unit",

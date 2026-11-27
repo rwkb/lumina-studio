@@ -4,10 +4,10 @@ import { FALLBACK_VIDEO_URL } from '@/lib/wizard/fallback-data';
 import { getPlatformAdapter } from '@/lib/platform';
 import { isAdapterError } from '@/lib/platform/adapters';
 import { getPlatformConfig, isConfiguredBytePlus } from '@/lib/platform/config';
-import { publicErrorResponse, readBoundedJson } from '@/lib/platform/http';
+import { publicErrorResponse, readBoundedJson, isBoundedBodyError } from '@/lib/platform/http';
 import { stageUrl } from '@/lib/platform/adapters';
 import { loadExecutionCapabilities } from '@/lib/platform/execution-capabilities';
-import { loadSeedanceCapabilities } from '@/lib/provider/seedance-capabilities';
+import { loadSeedanceCapabilities, capabilityEvidenceApproved } from '@/lib/provider/seedance-capabilities';
 import { resolveSelection } from '@/lib/selection/contract';
 import { selectionGate } from '@/lib/selection/gates';
 import { buildDemoResult } from '@/lib/selection/demo';
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
       if (!isConfiguredBytePlus(config)) return publicErrorResponse(requestId, startedAt, 'provider_capability_unverified', config.configurationError || 'Configured video generation is unavailable.', 503, config.mode);
       const provider = await loadSeedanceCapabilities();
       const execution = await loadExecutionCapabilities();
-      if (!provider.manifest || !execution.manifest) return publicErrorResponse(requestId, startedAt, 'provider_capability_unverified', 'Configured video generation is unavailable until provider and execution evidence is verified.', 503, config.mode);
+      if (!provider.manifest || !execution.manifest || !capabilityEvidenceApproved(provider.manifest) || process.env.SEEDREEL_ALLOW_VERIFIED_PROVIDER_DISPATCH !== 'true') return publicErrorResponse(requestId, startedAt, 'provider_capability_unverified', 'Configured video generation is unavailable until reviewed provider and execution evidence is explicitly enabled.', 503, config.mode);
       const profile = getPlatformProfileByLabel(selection.platform);
       const output = provider.manifest.outputs.find((item) => item.aspectRatio === profile.output.aspectRatio && item.width === profile.output.width && item.height === profile.output.height);
       if (!output) return publicErrorResponse(requestId, startedAt, 'selection_unavailable', 'The selected output is unavailable for the verified provider capability.', 422, config.mode);
@@ -52,14 +52,16 @@ export async function POST(request: NextRequest) {
       if (boundedSourceArtifactId && !/^[A-Za-z0-9_-]{1,128}$/.test(boundedSourceArtifactId)) return publicErrorResponse(requestId, startedAt, 'artifact_ownership_required', 'Configured video generation requires an owned source artifact.', 400, config.mode);
       if (!boundedSourceArtifactId && product.imageUrl) return publicErrorResponse(requestId, startedAt, 'artifact_ownership_required', 'Configured video generation requires an owned source artifact.', 400, config.mode);
       if (keyframes.some((keyframe) => !keyframe.artifactId)) return publicErrorResponse(requestId, startedAt, 'artifact_ownership_required', 'Configured video generation requires owned keyframe artifacts.', 400, config.mode);
-      const job = await adapter.createOrResumeJob({ projectId, type: 'video', requestId, idempotencyKey: idempotencyKey(keyframes as Keyframe[], product as ProductDraft, script as VideoScript, planned.plan.planHash, boundedSourceArtifactId), metadata: { keyframeCount: keyframes.length, contractVersion: 'selection-v1', planHash: planned.plan.planHash, capabilityRevision: provider.manifest.revision, executionRevision: execution.manifest.revision } });
+      const selectionSnapshot = { contractVersion: selection.contractVersion, platform: selection.platform, style: selection.style, language: selection.language, durationSeconds: selection.durationSeconds, keyframeIds: keyframes.map((keyframe) => keyframe.id), selected: { duration: selection.durationSeconds, platform: selection.platform, style: selection.style, language: selection.language }, resolved: { output: output.providerResolution, aspectRatio: output.aspectRatio } };
+      const job = await adapter.createOrResumeJob({ projectId, type: 'video', requestId, idempotencyKey: idempotencyKey(keyframes as Keyframe[], product as ProductDraft, script as VideoScript, planned.plan.planHash, boundedSourceArtifactId), metadata: { keyframeCount: keyframes.length, contractVersion: 'selection-v1', planHash: planned.plan.planHash, capabilityRevision: provider.manifest.revision, executionRevision: execution.manifest.revision }, selection: selectionSnapshot });
       const dispatchKeyframes = keyframes.map((keyframe) => ({ ...keyframe, imageUrl: '' }));
-      if (job.status === 'queued' && job.job.result === undefined) await adapter.dispatchJob({ jobId: job.jobId, payload: { keyframes: dispatchKeyframes, product: { ...product, imageUrl: null }, script, sourceArtifactId: boundedSourceArtifactId, plan: planned.plan, admission } });
+      if (job.status === 'queued' && job.job.result === undefined) await adapter.dispatchJob({ jobId: job.jobId, payload: { keyframes: dispatchKeyframes, product: { ...product, imageUrl: null }, script, sourceArtifactId: boundedSourceArtifactId, selection: selectionSnapshot, plan: planned.plan, admission } });
       return NextResponse.json({ ...job, success: false, source: 'byteplus', platformMode: config.mode, status: job.status, error: job.error || job.job.error?.message, statusUrl: stageUrl(request.url, job.jobId), videos: job.job.result?.videos || [], requestId, elapsedMs: Date.now() - startedAt, metadata: { source: 'byteplus', platformMode: config.mode, asynchronous: true, contractVersion: 'selection-v1', planHash: planned.plan.planHash } }, { status: 202 });
     }
     const demo = buildDemoResult(selection, product as ProductDraft, { platformMode: config.mode === 'demo' ? 'demo' : 'local' });
     return NextResponse.json({ success: false, videos: demo.videos, source: demo.source, platformMode: config.mode, status: demo.status, error: 'Preview-only generic media; selected output fulfillment is unavailable.', requestId, elapsedMs: Date.now() - startedAt, assembly: { videoUrl: FALLBACK_VIDEO_URL, source: demo.source, status: demo.status, tts: demo.metadata.tts }, metadata: { ...demo.metadata, requestId, elapsedMs: Date.now() - startedAt } });
   } catch (error) {
+    if (isBoundedBodyError(error)) return publicErrorResponse(requestId, startedAt, 'invalid_body', error.message, 400, responseMode);
     if (isAdapterError(error)) return publicErrorResponse(requestId, startedAt, 'generation_failed', error.publicMessage, error.statusCode, responseMode);
     return publicErrorResponse(requestId, startedAt, responseMode === 'byteplus' ? 'generation_failed' : 'fallback_unavailable', responseMode === 'byteplus' ? 'Configured video generation failed.' : 'Failed to generate video.', responseMode === 'byteplus' ? 503 : 500, responseMode);
   }

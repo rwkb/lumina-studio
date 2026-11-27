@@ -24,5 +24,8 @@
     "Run npm run typecheck, npm run lint, and npm run build; lint may retain the five documented no-img-element warnings."
   ],
   "blocked_reason": null,
-  "findings": "Implemented the server-safe selection-v1 registry, exact SEL-007/SEL-008 product profiles, unresolved DEC-001/002/003/005/006/008 gates, bounded request schemas, shared public errors, version-1 hydration normalization, redacted no-store availability route/client, and accessible step-1 safe gating. Added Vitest/jsdom/Testing Library and Playwright configuration plus focused unit, integration, browser, and assembly harness tests. Explicit demo validation made zero fetch calls in integration coverage. Safe interim decisions are recorded in .kiro/specs/selection-contract-alignment/decisions/unresolved-gates.md; no provider or IGA facts were invented. Verification results: `npm run test:unit` passed (5 files, 9 tests); `npm run test:integration` passed (3 files, 5 tests); `npm run test:browser` passed (2 files, 2 tests); `npm run typecheck` passed; `npm run lint` passed with the five existing no-img-element warnings; `npm run build` passed. No deployment, secret mutation, environment mutation, or credentialed provider call was performed.",
+  "reviewFindingsAddressed": [
+    "Generation routes classify bounded parse failures as the shared 400 invalid_body envelope before any adapter acquisition.",
+    "Version-1 normalization removes signed media URLs and clears dependent references for invalid persisted generation chains."
+  ]
 }

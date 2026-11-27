@@ -1,4 +1,4 @@
-export type DecisionId = 'DEC-001' | 'DEC-002' | 'DEC-003' | 'DEC-005' | 'DEC-006' | 'DEC-008';
+export type DecisionId = 'DEC-001' | 'DEC-002' | 'DEC-003' | 'DEC-005' | 'DEC-006' | 'DEC-007' | 'DEC-008';
 
 export interface DecisionGate {
   id: DecisionId;
@@ -13,6 +13,7 @@ export const DECISION_GATES: Readonly<Record<DecisionId, DecisionGate>> = Object
   'DEC-003': { id: 'DEC-003', status: 'unresolved', reasonCode: 'decision_required', safeInterim: 'Custom values remain schema-compatible but configured generation is disabled.' },
   'DEC-005': { id: 'DEC-005', status: 'unresolved', reasonCode: 'decision_required', safeInterim: 'Configured Chinese script generation is blocked; authored demo copy remains available.' },
   'DEC-006': { id: 'DEC-006', status: 'unresolved', reasonCode: 'decision_required', safeInterim: 'Direct local provider calls remain disabled.' },
+  'DEC-007': { id: 'DEC-007', status: 'unresolved', reasonCode: 'decision_required', safeInterim: 'Seedance encoder and output evidence remains unverified; configured dispatch remains blocked.' },
   'DEC-008': { id: 'DEC-008', status: 'unresolved', reasonCode: 'decision_required', safeInterim: 'Scene resume remains disabled and non-disclosing.' },
 });
 

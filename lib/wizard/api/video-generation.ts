@@ -18,6 +18,7 @@ interface VideoGenerationOptions {
   onVideoError?: (video: GeneratedVideo, index: number, error: unknown) => void | Promise<void>;
   continueOnError?: boolean;
   platformMode?: 'demo' | 'local';
+  onTaskCreated?: (sceneId: string, taskId: string, index: number) => void | Promise<void>;
   plan?: ScenePlan;
   capability?: SeedanceCapabilityManifest;
 }
@@ -132,7 +133,8 @@ export async function generateVideos(
       const startedAt = Date.now();
       try {
         const prompt = scenePrompt(keyframe, product, script, index, plannedScenes.length, keyframes);
-        const created = await createSeedanceTask({ sceneId: planned.sceneId, sourceKeyframeId: planned.sourceKeyframeId, requestedDurationSeconds: planned.requestedDurationSeconds, prompt, imageUrl: keyframe.imageUrl }, options.capability);
+        const created = await createSeedanceTask({ sceneId: planned.sceneId, sourceKeyframeId: planned.sourceKeyframeId, requestedDurationSeconds: planned.requestedDurationSeconds, prompt, imageUrl: keyframe.imageUrl, output: options.plan!.output }, options.capability);
+        await options?.onTaskCreated?.(planned.sceneId, created.taskId, index);
         const generated = await pollSeedanceTask(created.taskId, options.capability);
         const video: GeneratedVideo = { id: planned.sceneId, videoUrl: generated.videoUrl, posterUrl: keyframe.imageUrl, title: `${product.name} | ${keyframe.label}`, platform: product.platform, caption: script.caption, hashtags: script.hashtags, createdAt: new Date().toISOString(), source: 'byteplus', status: 'success', taskId: generated.taskId, requestId: generated.requestId || created.requestId, elapsedMs: generated.elapsedMs };
         plannedVideos.push(video); await appendVideo(video, index);

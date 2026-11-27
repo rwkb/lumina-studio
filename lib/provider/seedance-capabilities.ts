@@ -76,4 +76,4 @@ export async function loadSeedanceCapabilities(env: NodeJS.ProcessEnv = process.
   }
 }
 export function capabilityRevisionHash(manifest: SeedanceCapabilityManifest): string { return createHash('sha256').update(JSON.stringify(manifest)).digest('hex'); }
-export function capabilityIsUsable(result: CapabilityLoadResult): result is { manifest: SeedanceCapabilityManifest } { return Boolean(result.manifest); }
+export function capabilityEvidenceApproved(manifest: SeedanceCapabilityManifest): boolean { return manifest.evidence.contractTestVersion === 'seedance-contract-v2'; }

@@ -3,12 +3,19 @@ import type { ZodSchema } from 'zod';
 import type { PlatformMode, PlatformSource } from './contracts';
 
 export const MAX_PLATFORM_BODY_BYTES = 512 * 1024;
+export class BoundedBodyError extends Error {
+  readonly code = 'invalid_body' as const;
+  constructor(message: string) { super(message); this.name = 'BoundedBodyError'; }
+}
+
+export function isBoundedBodyError(error: unknown): error is BoundedBodyError { return error instanceof BoundedBodyError; }
+
 export async function readBoundedJson(request: Request): Promise<Record<string, unknown>> {
   const bytes = await request.arrayBuffer();
-  if (bytes.byteLength > MAX_PLATFORM_BODY_BYTES) throw new Error('Request body is too large');
+  if (bytes.byteLength > MAX_PLATFORM_BODY_BYTES) throw new BoundedBodyError('Request body is too large');
   let value: unknown;
-  try { value = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error('Request body must be valid JSON'); }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Request body must be an object');
+  try { value = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new BoundedBodyError('Request body must be valid JSON'); }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BoundedBodyError('Request body must be an object');
   return value as Record<string, unknown>;
 }
 

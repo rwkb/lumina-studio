@@ -26,6 +26,7 @@ export interface CreateJobInput {
   requestId: string;
   idempotencyKey: string;
   metadata?: Record<string, string | number | boolean>;
+  selection?: import('./contracts').SelectionSnapshot;
 }
 
 export interface DispatchJobInput {
@@ -37,7 +38,7 @@ export interface CompleteArtifactInput {
   artifactId: string;
   requestId: string;
   outcome: 'ready' | 'failed';
-  attestation?: { observedContentType: string; observedByteSize: number; sha256: string };
+  attestation?: { observedContentType: string; observedByteSize: number; observedMagicBytes: string; sha256: string };
 }
 
 export interface PlatformAdapter {

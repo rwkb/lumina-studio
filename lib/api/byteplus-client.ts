@@ -9,6 +9,7 @@
 
 import type { SeedanceCapabilityManifest } from '@/lib/provider/seedance-capabilities';
 import { assertSeedanceDecoder, encodeSeedanceScene, type PlannedSceneInput } from '@/lib/provider/seedance-encoders';
+import { capabilityEvidenceApproved } from '@/lib/provider/seedance-capabilities';
 
 const TRANSIENT_STATUS_CODES = new Set([408, 425, 429, 500, 502, 503, 504]);
 const MAX_RETRY_ATTEMPTS = 3;
@@ -283,6 +284,7 @@ export async function createSeedanceTask(scene: PlannedSceneInput, capability: S
   const startedAt = Date.now();
   const { API_BASE, API_KEY } = getConfig();
   if (!API_KEY) throw new BytePlusClientError('BytePlus credentials are not configured', { code: 'configuration' });
+  if (!capabilityEvidenceApproved(capability) || process.env.SEEDREEL_ALLOW_VERIFIED_PROVIDER_DISPATCH !== 'true') throw new BytePlusClientError('Seedance provider evidence is not approved', { code: 'configuration' });
   const encoded = encodeSeedanceScene(scene, capability);
   const { data, requestId } = await requestWithRetry(`${API_BASE}/contents/generations/tasks`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${API_KEY}` }, body: JSON.stringify(encoded) }, { deadlineMs: capability.execution.perTaskDeadlineSeconds * 1000, startedAt });
   const taskId = data.id || data.task_id;
@@ -293,6 +295,7 @@ export async function createSeedanceTask(scene: PlannedSceneInput, capability: S
 /** Capability-approved status boundary; decoder identity is checked before any provider call. */
 export async function pollSeedanceTask(taskId: string, capability: SeedanceCapabilityManifest): Promise<VideoGenerationResult> {
   assertSeedanceDecoder(capability);
+  if (!capabilityEvidenceApproved(capability) || process.env.SEEDREEL_ALLOW_VERIFIED_PROVIDER_DISPATCH !== 'true') throw new BytePlusClientError('Seedance provider evidence is not approved', { code: 'configuration' });
   if (!/^[A-Za-z0-9._:-]{1,256}$/.test(taskId)) throw new BytePlusClientError('BytePlus task ID is invalid', { code: 'provider' });
   const startedAt = Date.now();
   const { API_BASE, API_KEY } = getConfig();

@@ -4,7 +4,14 @@ import { getPlatformConfig } from '@/lib/platform/config';
 import { getPlatformAdapter } from '@/lib/platform';
 import { errorResponse, readBoundedJson } from '@/lib/platform/http';
 
-/** Lets a browser-direct signed PUT report its outcome so the durable artifact record advances. */
+function parseAttestation(value: unknown): { observedContentType: string; observedByteSize: number; observedMagicBytes: string; sha256: string } | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const item = value as Record<string, unknown>;
+  if (typeof item.observedContentType !== 'string' || !/^[\w.+-]+\/[\w.+-]+$/.test(item.observedContentType) || typeof item.observedByteSize !== 'number' || !Number.isInteger(item.observedByteSize) || item.observedByteSize < 1 || item.observedByteSize > 250 * 1024 * 1024 || typeof item.observedMagicBytes !== 'string' || !/^[a-f0-9]{2,32}$/i.test(item.observedMagicBytes) || typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(item.sha256)) return undefined;
+  return { observedContentType: item.observedContentType, observedByteSize: item.observedByteSize, observedMagicBytes: item.observedMagicBytes.toLowerCase(), sha256: item.sha256.toLowerCase() };
+}
+
+
 export async function POST(
   request: NextRequest,
   { params }: { params: { artifactId: string } },
@@ -21,11 +28,13 @@ export async function POST(
     const body = await readBoundedJson(request);
     if (body.outcome !== 'failed' && body.outcome !== 'ready') return errorResponse(requestId, startedAt, 'Artifact outcome is invalid', 400, config.mode);
     const outcome = body.outcome;
+    const attestation = outcome === 'ready' ? parseAttestation(body.attestation) : undefined;
+    if (outcome === 'ready' && !attestation) return errorResponse(requestId, startedAt, 'Artifact readiness requires authoritative size, type, magic-byte, and SHA-256 attestation', 400, config.mode);
     const adapter = getPlatformAdapter(config);
     if (!adapter.completeArtifact) {
       return errorResponse(requestId, startedAt, 'Artifact completion is unavailable', 404, config.mode);
     }
-    const artifact = await adapter.completeArtifact({ artifactId, requestId, outcome });
+    const artifact = await adapter.completeArtifact({ artifactId, requestId, outcome, ...(attestation ? { attestation } : {}) });
     return NextResponse.json({
       source: config.mode,
       status: 'success',

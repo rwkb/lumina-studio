@@ -12,7 +12,7 @@ export interface TrustedMedia {
   contentType: string;
   attestation?: ImageAttestation;
 }
-export interface ImageAttestation { observedContentType: 'image/jpeg' | 'image/png' | 'image/webp'; observedByteSize: number; sha256: string; }
+export interface ImageAttestation { observedContentType: 'image/jpeg' | 'image/png' | 'image/webp'; observedByteSize: number; observedMagicBytes: string; sha256: string; }
 export class MediaArtifactError extends Error { readonly code: 'invalid_url' | 'unsafe_host' | 'unsupported_type' | 'too_large' | 'download_failed' | 'ownership_failed'; constructor(code: MediaArtifactError['code'], message: string) { super(message); this.name = 'MediaArtifactError'; this.code = code; } }
 
 export function attestImageBytes(bytes: Uint8Array, declaredContentType?: string): ImageAttestation {
@@ -22,7 +22,7 @@ export function attestImageBytes(bytes: Uint8Array, declaredContentType?: string
   if (!type) throw new MediaArtifactError('unsupported_type', 'Image bytes are not a supported PNG, JPEG, or WEBP.');
   if (declaredContentType && declaredContentType.split(';')[0].toLowerCase() !== type) throw new MediaArtifactError('unsupported_type', 'Declared and observed image types do not match.');
   if (bytes.byteLength < 1 || bytes.byteLength > MAX_SOURCE_IMAGE_BYTES) throw new MediaArtifactError('too_large', 'Image exceeds the 10 MB limit.');
-  return { observedContentType: type, observedByteSize: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { observedContentType: type, observedByteSize: bytes.byteLength, observedMagicBytes: Array.from(bytes.slice(0, 16)).map((value) => value.toString(16).padStart(2, '0')).join(''), sha256: createHash('sha256').update(bytes).digest('hex') };
 }
 
 function unsafeIp(address: string): boolean {
@@ -120,7 +120,7 @@ export async function uploadArtifactBytes(
     throw new Error('Artifact upload failed');
   }
   const completed = adapter.completeArtifact
-    ? await adapter.completeArtifact({ artifactId: upload.artifact.artifactId, requestId, outcome: 'ready' })
+    ? await adapter.completeArtifact({ artifactId: upload.artifact.artifactId, requestId, outcome: 'ready', attestation: media.attestation })
     : { ...upload.artifact, status: 'ready' as const };
   const delivery = await adapter.getArtifact(upload.artifact.artifactId, requestId);
   if (adapter.config.mode === 'byteplus' && (completed.status !== 'ready' || !delivery?.downloadUrl || !isArtifactUrlAllowed(delivery.downloadUrl, adapter.config))) {

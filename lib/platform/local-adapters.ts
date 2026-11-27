@@ -12,6 +12,7 @@ import {
   PlatformAdapterError,
   type CreateArtifactInput,
   type CreateJobInput,
+  type CompleteArtifactInput,
   type PlatformAdapter,
 } from './adapters';
 
@@ -131,15 +132,26 @@ export class LocalPlatformAdapter implements PlatformAdapter {
       stages: [],
       artifacts: [],
       metadata: input.metadata,
+      ...(input.selection ? { selection: input.selection } : {}),
     };
     jobs.set(job.jobId, job);
     idempotentJobs.set(input.idempotencyKey, job.jobId);
     return envelope(job);
   }
 
-  async updateJob(job: JobRecord): Promise<void> {
-    jobs.set(job.jobId, job);
+  async completeArtifact(input: CompleteArtifactInput): Promise<ArtifactRecord> {
+    const artifact = artifacts.get(input.artifactId);
+    if (!artifact || artifact.status !== 'pending') throw new PlatformAdapterError('Artifact completion is unavailable', 409);
+    if (input.outcome === 'ready') {
+      const attestation = input.attestation;
+      if (!attestation || artifact.contentType !== attestation.observedContentType || artifact.byteSize !== attestation.observedByteSize || !/^[a-f0-9]{64}$/i.test(attestation.sha256)) throw new PlatformAdapterError('Artifact attestation is invalid', 400);
+      artifact.metadata = { ...(artifact.metadata || {}), observedContentType: attestation.observedContentType, observedByteSize: attestation.observedByteSize, observedMagicBytes: attestation.observedMagicBytes, sha256: attestation.sha256 };
+    }
+    artifact.status = input.outcome;
+    artifacts.set(artifact.artifactId, artifact);
+    return artifact;
   }
+
 }
 
 export function resetLocalAdapterState(): void {

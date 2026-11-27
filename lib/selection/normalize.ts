@@ -12,7 +12,9 @@ export interface NormalizationResult<T> { state: T; issues: string[]; }
 
 function text(value: unknown, max: number): string { return typeof value === 'string' ? value.normalize('NFC').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').slice(0, max) : ''; }
 function id(value: unknown): string | undefined { return typeof value === 'string' && ID_PATTERN.test(value) ? value : undefined; }
-function validUrl(value: unknown): value is string { return typeof value === 'string' && value.length <= 8192 && value.length > 0; }
+function hasSignedQuery(value: string): boolean { return /[?&](?:X-Amz-[^=]+|sig|signature|token)=/i.test(value); }
+function persistedUrl(value: unknown): string | null { return typeof value === 'string' && value.length > 0 && value.length <= 8192 && !hasSignedQuery(value) ? value : null; }
+function validUrl(value: unknown): value is string { return persistedUrl(value) !== null; }
 function normalizeProduct(value: unknown, defaults: ProductDraft): ProductDraft {
   const saved = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const platform = PLATFORM_LABELS.includes(saved.platform as Platform) ? saved.platform as Platform : defaults.platform;
@@ -21,7 +23,7 @@ function normalizeProduct(value: unknown, defaults: ProductDraft): ProductDraft 
   const language = LANGUAGE_LABELS.includes(saved.language as Language) ? saved.language as Language : defaults.language;
   const customParsed = customOutputSchema.safeParse(saved.custom);
   const custom = platform === 'Custom' ? (customParsed.success ? customParsed.data : CUSTOM_OUTPUT_DEFAULTS) : undefined;
-  return { imageUrl: typeof saved.imageUrl === 'string' || saved.imageUrl === null ? saved.imageUrl : null, imageSource: saved.imageSource === 'upload' || saved.imageSource === 'url' ? saved.imageSource : null, name: text(saved.name, 80), description: text(saved.description, 600), platform, style, brandNotes: text(saved.brandNotes, 400), duration, language, ...(custom ? { custom } : {}) };
+  return { imageUrl: persistedUrl(saved.imageUrl), imageSource: saved.imageSource === 'upload' || saved.imageSource === 'url' ? saved.imageSource : null, name: text(saved.name, 80), description: text(saved.description, 600), platform, style, brandNotes: text(saved.brandNotes, 400), duration, language, ...(custom ? { custom } : {}) };
 }
 function normalizeScript(value: unknown): VideoScript | null {
   if (!value || typeof value !== 'object') return null; const source = value as Record<string, unknown>;
@@ -41,7 +43,7 @@ function normalizeKeyframes(value: unknown): Keyframe[] {
 }
 function normalizeArtifacts(value: unknown): ArtifactReference[] { if (!Array.isArray(value)) return []; return value.slice(0, 64).flatMap((entry) => { if (!entry || typeof entry !== 'object') return []; const item = entry as Record<string, unknown>; const artifactId = id(item.artifactId); const kind = item.kind; return artifactId && typeof kind === 'string' && KNOWN_ARTIFACTS.has(kind) && typeof item.url !== 'string' ? [{ artifactId, kind: kind as ArtifactReference['kind'] }] : []; }); }
 function normalizeTelemetry(value: unknown): WizardTelemetry { if (!value || typeof value !== 'object') return {}; const result: WizardTelemetry = {}; for (const stage of STAGES) { const entry = (value as Record<string, unknown>)[stage]; if (!entry || typeof entry !== 'object') continue; const item = entry as Record<string, unknown>; if ((item.source !== 'byteplus' && item.source !== 'fallback') || typeof item.status !== 'string') continue; const telemetry: StageTelemetry = { source: item.source, status: item.status as StageTelemetry['status'], ...(typeof item.error === 'string' ? { error: text(item.error, 400) } : {}), ...(id(item.requestId) ? { requestId: item.requestId as string } : {}), ...(typeof item.elapsedMs === 'number' && Number.isFinite(item.elapsedMs) && item.elapsedMs >= 0 && item.elapsedMs <= 600000 ? { elapsedMs: item.elapsedMs } : {}) }; result[stage] = telemetry; } return result; }
-function normalizeVideo(value: unknown): GeneratedVideo | null { if (!value || typeof value !== 'object') return null; const item = value as Record<string, unknown>; if (!id(item.id) || typeof item.title !== 'string' || !PLATFORM_LABELS.includes(item.platform as Platform) || !validUrl(item.posterUrl) || typeof item.videoUrl !== 'string' || !validUrl(item.createdAt)) return null; const source = item.source === 'byteplus' || item.source === 'fallback' ? item.source : 'fallback'; const video: GeneratedVideo = { id: item.id as string, title: text(item.title, 200), platform: item.platform as Platform, posterUrl: item.posterUrl as string, videoUrl: item.videoUrl, caption: text(item.caption, 8000), hashtags: text(item.hashtags, 8000), createdAt: item.createdAt as string, source, ...(typeof item.status === 'string' ? { status: item.status as GeneratedVideo['status'] } : {}) }; if (isStaleGeneratedUrl(video.videoUrl) || /[?&](?:X-Amz-[^=]+|sig|signature)=/i.test(video.videoUrl)) { if (source === 'byteplus') { video.videoUrl = ''; video.status = 'error'; video.error = 'Stored BytePlus artifact URL is no longer valid'; } else { video.videoUrl = FALLBACK_VIDEO_URL; video.status = 'fallback'; video.error = 'Stored assembly URL is no longer served'; } } return video; }
+function normalizeVideo(value: unknown): GeneratedVideo | null { if (!value || typeof value !== 'object') return null; const item = value as Record<string, unknown>; if (!id(item.id) || typeof item.title !== 'string' || !PLATFORM_LABELS.includes(item.platform as Platform) || typeof item.posterUrl !== 'string' || typeof item.videoUrl !== 'string' || !validUrl(item.createdAt)) return null; const source = item.source === 'byteplus' || item.source === 'fallback' ? item.source : 'fallback'; const posterUrl = persistedUrl(item.posterUrl) || ''; const video: GeneratedVideo = { id: item.id as string, title: text(item.title, 200), platform: item.platform as Platform, posterUrl, videoUrl: item.videoUrl.length <= 8192 && !hasSignedQuery(item.videoUrl) ? item.videoUrl : '', caption: text(item.caption, 8000), hashtags: text(item.hashtags, 8000), createdAt: item.createdAt as string, source, ...(typeof item.status === 'string' ? { status: item.status as GeneratedVideo['status'] } : {}) }; if (isStaleGeneratedUrl(video.videoUrl)) { if (source === 'byteplus') { video.videoUrl = ''; video.status = 'error'; video.error = 'Stored BytePlus artifact URL is no longer valid'; } else { video.videoUrl = FALLBACK_VIDEO_URL; video.status = 'fallback'; video.error = 'Stored assembly URL is no longer served'; } } return video; }
 
 export function normalizePersistedState<T extends PersistedWizardState>(saved: unknown, current: T): NormalizationResult<T> {
   const issues: string[] = []; const persisted = saved && typeof saved === 'object' ? saved as PersistedWizardState : {};
@@ -49,11 +51,22 @@ export function normalizePersistedState<T extends PersistedWizardState>(saved: u
   const keyframes = normalizeKeyframes(persisted.keyframes); const availableIds = new Set(keyframes.map((frame) => frame.id));
   const selectedKeyframeIds = Array.isArray(persisted.selectedKeyframeIds) ? Array.from(new Set(persisted.selectedKeyframeIds.filter((value): value is string => typeof value === 'string' && availableIds.has(value)))).sort((a, b) => keyframes.findIndex((frame) => frame.id === a) - keyframes.findIndex((frame) => frame.id === b)) : [];
   const script = normalizeScript(persisted.script); const generatedVideos = Array.isArray(persisted.generatedVideos) ? persisted.generatedVideos.slice(0, 16).flatMap((item) => { const video = normalizeVideo(item); return video ? [video] : []; }) : [];
-  const projectId = id(persisted.projectId); const jobId = id(persisted.jobId); const sourceArtifactId = id(persisted.sourceArtifactId); const artifacts = normalizeArtifacts(persisted.artifacts); const telemetry = normalizeTelemetry(persisted.telemetry);
+  const projectId = id(persisted.projectId); const rawJobId = id(persisted.jobId); const rawSourceArtifactId = id(persisted.sourceArtifactId); const rawArtifacts = normalizeArtifacts(persisted.artifacts); const rawTelemetry = normalizeTelemetry(persisted.telemetry);
   const hasValidProduct = Boolean(product.imageUrl && product.name && product.description); const earliest: WizardStep = !hasValidProduct ? 1 : !script ? 2 : selectedKeyframeIds.length < 2 ? 3 : generatedVideos.length === 0 ? 4 : 5;
-  if (!script && (generatedVideos.length || Object.keys(telemetry).length)) issues.push('cleared downstream state after invalid script');
-  if (jobId && !telemetry.video && generatedVideos.length === 0) issues.push('cleared unreferenced job');
-  const state = { ...current, ...persisted, version: 1, currentStep: Math.min(5, Math.max(1, Number(persisted.currentStep) || earliest)) as WizardStep, product, script, keyframes, selectedKeyframeIds, generatedVideos: script ? generatedVideos : [], demoMode: persisted.demoMode === true, projectId, jobId, sourceArtifactId, artifacts, telemetry } as T;
+  const invalidScriptChain = !script;
+  const invalidKeyframeChain = !invalidScriptChain && keyframes.length > 0 && selectedKeyframeIds.length < 2;
+  const unreferencedJob = Boolean(rawJobId && !rawTelemetry.video && generatedVideos.length === 0);
+  const clearDependentState = invalidScriptChain || invalidKeyframeChain || unreferencedJob;
+  if (invalidScriptChain) issues.push('cleared downstream state after invalid script');
+  if (unreferencedJob) issues.push('cleared unreferenced job');
+  const effectiveKeyframes = keyframes;
+  const effectiveSelectedKeyframeIds = selectedKeyframeIds;
+  const effectiveVideos = clearDependentState ? [] : generatedVideos;
+  const effectiveJobId = clearDependentState ? undefined : rawJobId;
+  const effectiveSourceArtifactId = invalidScriptChain || !product.imageUrl ? undefined : rawSourceArtifactId;
+  const effectiveArtifacts = clearDependentState ? [] : rawArtifacts;
+  const effectiveTelemetry = clearDependentState ? {} : rawTelemetry;
+  const state = { ...current, ...persisted, version: 1, currentStep: Math.min(5, Math.max(1, Number(persisted.currentStep) || earliest)) as WizardStep, product, script: invalidScriptChain ? null : script, keyframes: effectiveKeyframes, selectedKeyframeIds: effectiveSelectedKeyframeIds, generatedVideos: effectiveVideos, demoMode: persisted.demoMode === true, projectId, jobId: effectiveJobId, sourceArtifactId: effectiveSourceArtifactId, artifacts: effectiveArtifacts, telemetry: effectiveTelemetry } as T;
   const normalizedState = state as T & { currentStep: WizardStep };
   if (normalizedState.currentStep > earliest) normalizedState.currentStep = earliest;
   return { state: normalizedState as T, issues };

@@ -7,6 +7,10 @@ import type {
   JobEnvelope,
   JobRecord,
   JobVideoResult,
+  SelectionSnapshot,
+  SceneResult,
+  AssemblyMeasurement,
+  Fulfillment,
   StageRecord,
 } from './contracts';
 import {
@@ -46,6 +50,22 @@ function textValue(value: unknown, maxLength = 512): string | undefined {
   return typeof value === 'string' && value.length <= maxLength ? value : undefined;
 }
 
+function safeSelectionFields(value: unknown): SelectionSnapshot['selected'] | undefined {
+  const input = recordValue(value); if (!input) return undefined;
+  const allowed = new Set(['platform', 'style', 'language', 'duration', 'durationSeconds', 'output', 'aspectRatio', 'width', 'height', 'locale']);
+  const output: Record<string, string | number | boolean> = {};
+  for (const [key, item] of Object.entries(input)) if (allowed.has(key) && (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean')) output[key] = typeof item === 'string' ? item.slice(0, 128) : item;
+  return Object.keys(output).length > 0 ? output : undefined;
+}
+function safeSelection(value: unknown): SelectionSnapshot | undefined {
+  const item = recordValue(value);
+  if (!item || typeof item.contractVersion !== 'string' || typeof item.platform !== 'string' || typeof item.style !== 'string' || typeof item.language !== 'string' || ![15, 30, 60].includes(item.durationSeconds as number)) return undefined;
+  const keyframeIds = Array.isArray(item.keyframeIds) ? item.keyframeIds.filter((id): id is string => typeof id === 'string' && id.length <= 128).slice(0, 12) : [];
+  return { contractVersion: item.contractVersion.slice(0, 64), platform: item.platform.slice(0, 64), style: item.style.slice(0, 64), language: item.language.slice(0, 32), durationSeconds: item.durationSeconds as 15 | 30 | 60, keyframeIds, ...(safeSelectionFields(item.selected) ? { selected: safeSelectionFields(item.selected) } : {}), ...(safeSelectionFields(item.resolved) ? { resolved: safeSelectionFields(item.resolved) } : {}) };
+}
+function safeFulfillment(value: unknown): Fulfillment | undefined { return value === 'fulfilled' || value === 'partial' || value === 'preview-only' || value === 'unavailable' ? value : undefined; }
+function safeScenes(value: unknown): SceneResult[] | undefined { if (!Array.isArray(value)) return undefined; return value.slice(0, 12).flatMap((entry) => { const item = recordValue(entry); if (!item || typeof item.sceneId !== 'string' || typeof item.sourceKeyframeId !== 'string' || !['pending', 'running', 'succeeded', 'failed'].includes(item.status as string)) return []; return [{ sceneId: item.sceneId.slice(0, 128), sourceKeyframeId: item.sourceKeyframeId.slice(0, 128), status: item.status as SceneResult['status'], requestedDurationSeconds: typeof item.requestedDurationSeconds === 'number' ? item.requestedDurationSeconds : 0, ...(typeof item.actualDurationSeconds === 'number' ? { actualDurationSeconds: item.actualDurationSeconds } : {}), ...(typeof item.trimSeconds === 'number' ? { trimSeconds: item.trimSeconds } : {}), ...(typeof item.startSeconds === 'number' ? { startSeconds: item.startSeconds } : {}), ...(typeof item.endSeconds === 'number' ? { endSeconds: item.endSeconds } : {}), ...(typeof item.artifactId === 'string' ? { artifactId: item.artifactId.slice(0, 128) } : {}), ...(typeof item.taskId === 'string' ? { taskId: item.taskId.slice(0, 256) } : {}) }]; }); }
+function safeMeasurement(value: unknown): AssemblyMeasurement | undefined { const item = recordValue(value); return item && typeof item.targetDurationSeconds === 'number' ? { targetDurationSeconds: item.targetDurationSeconds, ...(typeof item.actualDurationSeconds === 'number' ? { actualDurationSeconds: item.actualDurationSeconds } : {}), ...(typeof item.toleranceSeconds === 'number' ? { toleranceSeconds: item.toleranceSeconds } : {}), ...(typeof item.withinTolerance === 'boolean' ? { withinTolerance: item.withinTolerance } : {}) } : undefined; }
 function safeSource(value: unknown): JobRecord['source'] {
   return value === 'demo' || value === 'local' || value === 'byteplus' ? value : 'byteplus';
 }
@@ -65,7 +85,7 @@ function safeStageStatus(value: unknown): StageRecord['status'] {
 function safeMetadata(value: unknown): Record<string, string | number | boolean> | undefined {
   const input = recordValue(value);
   if (!input) return undefined;
-  const allowed = new Set(['adapter', 'region', 'asynchronous', 'duration', 'resolution', 'keyframeCount', 'localOnly', 'fetchedServerSide', 'signedDeliveryValidated', 'sourceArtifactId', 'observedContentType', 'observedByteSize', 'sha256']);
+  const allowed = new Set(['adapter', 'region', 'asynchronous', 'duration', 'resolution', 'keyframeCount', 'localOnly', 'fetchedServerSide', 'signedDeliveryValidated', 'sourceArtifactId', 'observedContentType', 'observedByteSize', 'observedMagicBytes', 'sha256']);
   const output: Record<string, string | number | boolean> = {};
   for (const [key, item] of Object.entries(input)) {
     if (!allowed.has(key)) continue;
@@ -148,8 +168,17 @@ function sanitizeResult(result: unknown): JobVideoResult | undefined {
     : undefined;
   const sceneErrors = Array.isArray(item.sceneErrors) ? item.sceneErrors.filter((error): error is string => typeof error === 'string').map((error) => error.slice(0, 512)) : [];
   const posterErrors = Array.isArray(item.posterErrors) ? item.posterErrors.filter((error): error is string => typeof error === 'string').map((error) => error.slice(0, 512)) : [];
+  const selection = safeSelection(item.selection);
+  const scenes = safeScenes(item.scenes);
+  const fulfillment = safeFulfillment(item.fulfillment);
+  const assemblyMeasurement = safeMeasurement(item.assemblyMeasurement);
   return {
     videos,
+    ...(selection ? { selection } : {}),
+    ...(scenes ? { scenes } : {}),
+    ...(fulfillment ? { fulfillment } : {}),
+    ...(typeof item.degradationCode === 'string' ? { degradationCode: item.degradationCode.slice(0, 128) } : {}),
+    ...(assemblyMeasurement ? { assemblyMeasurement } : {}),
     ...(sceneErrors.length > 0 ? { sceneErrors } : {}),
     ...(posterErrors.length > 0 ? { posterErrors } : {}),
     ...(assembly ? { assembly } : {}),
@@ -182,6 +211,11 @@ function sanitizeStages(value: unknown): StageRecord[] {
   return value.map(sanitizeStage).filter((stage): stage is StageRecord => Boolean(stage));
 }
 
+function safePlan(value: unknown): JobRecord['plan'] | undefined {
+  const item = recordValue(value); const scenes = safeScenes(item?.scenes);
+  if (!item || typeof item.planId !== 'string' || typeof item.planHash !== 'string' || typeof item.capabilityRevision !== 'string' || !scenes) return undefined;
+  return { planId: item.planId.slice(0, 128), planHash: item.planHash.slice(0, 128), capabilityRevision: item.capabilityRevision.slice(0, 256), executionRevision: typeof item.executionRevision === 'string' ? item.executionRevision.slice(0, 256) : undefined, scenes, transitionSeconds: typeof item.transitionSeconds === 'number' ? item.transitionSeconds : 0.25, targetDurationSeconds: typeof item.targetDurationSeconds === 'number' ? item.targetDurationSeconds : 0 };
+}
 function sanitizeJob(value: unknown): JobRecord {
   const item = recordValue(value) || {};
   const fallbackStatus = safeJobStatus(item.status, 'queued');
@@ -201,6 +235,14 @@ function sanitizeJob(value: unknown): JobRecord {
       ? item.artifacts.map(sanitizeArtifact).filter((artifact): artifact is ArtifactRecord => Boolean(artifact))
       : [],
     metadata: safeMetadata(item.metadata),
+    ...(safeSelection(item.selection) ? { selection: safeSelection(item.selection) } : {}),
+    ...(safePlan(item.plan) ? { plan: safePlan(item.plan) } : {}),
+    ...(safeFulfillment(item.fulfillment) ? { fulfillment: safeFulfillment(item.fulfillment) } : {}),
+    ...(typeof item.degradationCode === 'string' ? { degradationCode: item.degradationCode.slice(0, 128) } : {}),
+    ...(safeMeasurement(item.assemblyMeasurement) ? { assemblyMeasurement: safeMeasurement(item.assemblyMeasurement) } : {}),
+    ...(typeof item.retryGeneration === 'number' ? { retryGeneration: Math.max(0, Math.min(20, Math.floor(item.retryGeneration))) } : {}),
+    ...(item.checkpoint && typeof item.checkpoint === 'object' ? { checkpoint: { nextSceneIndex: Math.max(0, Math.min(12, Math.floor(Number((item.checkpoint as Record<string, unknown>).nextSceneIndex) || 0))), revision: textValue((item.checkpoint as Record<string, unknown>).revision, 256) || '' } } : {}),
+    ...(item.telemetry && typeof item.telemetry === 'object' ? { telemetry: safeMetadata(item.telemetry) } : {}),
     result: sanitizeResult(item.result),
   };
 }
@@ -336,11 +378,16 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
         'X-Request-Id': input.requestId,
         'X-Idempotency-Key': `${input.artifactId}:${input.outcome}`,
       },
-      body: JSON.stringify({ outcome: input.outcome }),
+      body: JSON.stringify({ outcome: input.outcome, ...(input.attestation ? { attestation: input.attestation } : {}) }),
     });
     const artifact = sanitizeArtifact(value.artifact);
     if (!artifact || artifact.artifactId !== input.artifactId || artifact.status !== input.outcome) {
       throw publicRemoteError();
+    }
+    if (input.outcome === 'ready') {
+      const attestation = input.attestation;
+      const metadata = artifact.metadata || {};
+      if (!attestation || attestation.observedByteSize < 1 || metadata.observedContentType !== attestation.observedContentType || metadata.observedByteSize !== attestation.observedByteSize || metadata.observedMagicBytes !== attestation.observedMagicBytes || metadata.sha256 !== attestation.sha256 || artifact.contentType !== attestation.observedContentType || artifact.byteSize !== attestation.observedByteSize) throw publicRemoteError();
     }
     return artifact;
   }
