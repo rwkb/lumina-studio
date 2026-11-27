@@ -10,6 +10,6 @@ describe('version-1 hydration normalization', () => {
   });
   it('strips persisted artifact URLs and stale byteplus media', () => {
     const result = normalizePersistedState({ ...current, script: { hook: 'h', body: 'b', cta: 'c', voiceover: 'v', seedancePrompt: 'p', caption: 'c', hashtags: '#x' }, artifacts: [{ artifactId: 'a', kind: 'video', url: 'https://signed.example/x?sig=secret' }], generatedVideos: [{ id: 'v', title: 'Video', platform: 'TikTok', posterUrl: '/p', videoUrl: 'https://cdn.example/x?X-Amz-Signature=secret', caption: 'c', hashtags: '#x', createdAt: '2024-01-01', source: 'byteplus' }] }, current);
-    expect(result.state.artifacts).toEqual([]); expect(result.state.generatedVideos[0].videoUrl).toBe('');
+    expect(result.state.artifacts).toEqual([]); expect(result.state.generatedVideos).toEqual([]);
   });
 });

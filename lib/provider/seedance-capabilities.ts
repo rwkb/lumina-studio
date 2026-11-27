@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
+import { isDecisionUnresolved } from '@/lib/selection/decision-gates';
 
 export const SEEDANCE_CAPABILITY_SCHEMA = 'seedance-capability-v1' as const;
 const ratioSchema = z.enum(['9:16', '4:5', '3:4', '1:1', '16:9']);
@@ -76,4 +77,8 @@ export async function loadSeedanceCapabilities(env: NodeJS.ProcessEnv = process.
   }
 }
 export function capabilityRevisionHash(manifest: SeedanceCapabilityManifest): string { return createHash('sha256').update(JSON.stringify(manifest)).digest('hex'); }
-export function capabilityEvidenceApproved(manifest: SeedanceCapabilityManifest): boolean { return manifest.evidence.contractTestVersion === 'seedance-contract-v2'; }
+export function capabilityEvidenceApproved(manifest: SeedanceCapabilityManifest): boolean {
+  // DEC-007 has no reviewed evidence record yet. A manifest string cannot approve
+  // provider work, regardless of operator environment flags or fixture contents.
+  return !isDecisionUnresolved('DEC-007') && manifest.evidence.contractTestVersion === 'seedance-contract-v2';
+}

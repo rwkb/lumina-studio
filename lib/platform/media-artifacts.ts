@@ -96,7 +96,7 @@ export async function uploadArtifactBytes(
     ...input,
     contentType: media.contentType,
     byteSize: media.bytes.byteLength,
-    metadata: media.attestation ? { observedContentType: media.attestation.observedContentType, observedByteSize: media.attestation.observedByteSize, sha256: media.attestation.sha256 } : undefined,
+    metadata: media.attestation ? { observedContentType: media.attestation.observedContentType, observedByteSize: media.attestation.observedByteSize, observedMagicBytes: media.attestation.observedMagicBytes, sha256: media.attestation.sha256 } : undefined,
   });
   if (!upload.uploadUrl) throw new Error('Artifact upload is unavailable');
   let response: Response;
@@ -120,7 +120,7 @@ export async function uploadArtifactBytes(
     throw new Error('Artifact upload failed');
   }
   const completed = adapter.completeArtifact
-    ? await adapter.completeArtifact({ artifactId: upload.artifact.artifactId, requestId, outcome: 'ready', attestation: media.attestation })
+    ? await adapter.completeArtifact({ artifactId: upload.artifact.artifactId, requestId, outcome: 'ready' })
     : { ...upload.artifact, status: 'ready' as const };
   const delivery = await adapter.getArtifact(upload.artifact.artifactId, requestId);
   if (adapter.config.mode === 'byteplus' && (completed.status !== 'ready' || !delivery?.downloadUrl || !isArtifactUrlAllowed(delivery.downloadUrl, adapter.config))) {

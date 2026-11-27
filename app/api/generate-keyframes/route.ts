@@ -13,13 +13,13 @@ import { keyframeRequestSchema, selectionFields } from '@/lib/selection/request-
 export const maxDuration = 180;
 
 export async function POST(request: NextRequest) {
-  const startedAt = Date.now(); const requestId = crypto.randomUUID(); let configured = false;
+  const startedAt = Date.now(); const requestId = crypto.randomUUID(); let config = getPlatformConfig(); let configured = config.mode === 'byteplus';
   try {
     const raw = await readBoundedJson(request); const parsed = keyframeRequestSchema.safeParse(raw);
-    if (!parsed.success) return publicErrorResponse(requestId, startedAt, 'invalid_selection', 'The selected product, script, or keyframes are invalid.', 400, 'local');
+    if (!parsed.success) return publicErrorResponse(requestId, startedAt, 'invalid_selection', 'The selected product, script, or keyframes are invalid.', 400, config.mode);
     const { product, script, regenerateIndex, demoMode, projectId, sourceArtifactId } = parsed.data;
     const selection = resolveSelection(selectionFields(product));
-    const config = getPlatformConfig({ demoMode }); configured = config.mode === 'byteplus';
+    config = getPlatformConfig({ demoMode }); configured = config.mode === 'byteplus';
     const gate = selectionGate(selection, config.mode, 'keyframes');
     if (gate) return publicErrorResponse(requestId, startedAt, gate.code, gate.message, gate.status, config.mode);
     if (regenerateIndex !== undefined && regenerateIndex >= KEYFRAME_LABELS.length) return publicErrorResponse(requestId, startedAt, 'invalid_selection', 'The selected keyframe is invalid.', 400, config.mode);
@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
     const elapsedMs = Date.now() - startedAt; const metadata = { source: result.source, platformMode: config.mode, status: result.status, ...(result.source === 'fallback' ? { fulfillment: 'preview-only' as const, resolved: 'generic-preview-v1', degradationCode: 'demo_asset_not_selection_aligned' } : {}), error: result.error, requestId: result.requestId || requestId, elapsedMs };
     return NextResponse.json({ success: result.source === 'byteplus', keyframes: responseKeyframes, keyframe: regenerateIndex !== undefined ? responseKeyframes[0] : undefined, regenerateIndex: regenerateIndex !== undefined ? regenerateIndex : undefined, source: result.source, platformMode: config.mode, status: result.status, error: result.error, requestId, elapsedMs, usedFallback: result.fallbackCount > 0, fallbackCount: result.fallbackCount, successCount: result.successCount, errorDetails: result.errorDetails, metadata });
   } catch (error) {
-    if (isBoundedBodyError(error)) return publicErrorResponse(requestId, startedAt, 'invalid_body', error.message, 400, 'local');
+    if (isBoundedBodyError(error)) return publicErrorResponse(requestId, startedAt, 'invalid_body', error.message, 400, config.mode);
     return publicErrorResponse(requestId, startedAt, configured ? 'generation_failed' : 'fallback_unavailable', configured ? 'Configured keyframe generation failed.' : 'Failed to generate keyframes.', configured ? 503 : 500, configured ? 'byteplus' : 'local');
   }
 }

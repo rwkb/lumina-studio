@@ -23,12 +23,12 @@ function idempotencyKey(keyframes: Keyframe[], product: ProductDraft, script: Vi
 }
 
 export async function POST(request: NextRequest) {
-  const startedAt = Date.now(); const requestId = crypto.randomUUID(); let responseMode: 'demo' | 'local' | 'byteplus' = 'local';
+  const startedAt = Date.now(); const requestId = crypto.randomUUID(); let responseMode: 'demo' | 'local' | 'byteplus' = getPlatformConfig().mode;
   try {
     const raw = await readBoundedJson(request);
-    if (hasConflictingVideoOverride(raw)) return publicErrorResponse(requestId, startedAt, 'selection_conflict', 'Duration and resolution are resolved from the selected contract.', 400, 'local');
+    if (hasConflictingVideoOverride(raw)) return publicErrorResponse(requestId, startedAt, 'selection_conflict', 'Duration and resolution are resolved from the selected contract.', 400, responseMode);
     const parsed = videoRequestSchema.safeParse(raw);
-    if (!parsed.success) return publicErrorResponse(requestId, startedAt, 'invalid_selection', 'The selected product, script, or keyframes are invalid.', 400, 'local');
+    if (!parsed.success) return publicErrorResponse(requestId, startedAt, 'invalid_selection', 'The selected product, script, or keyframes are invalid.', 400, responseMode);
     const { keyframes, product, script, demoMode, projectId, sourceArtifactId } = parsed.data;
     const selection = resolveSelection(selectionFields(product));
     const config = getPlatformConfig({ demoMode }); responseMode = config.mode;

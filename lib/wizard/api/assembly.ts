@@ -29,6 +29,7 @@ export interface AssemblyResult {
   outputBytes?: Uint8Array;
   actualDurationSeconds?: number;
   toleranceSeconds?: number;
+  sceneDurations?: Record<string, number>;
 }
 
 function ttsNotice() {
@@ -88,6 +89,17 @@ async function probeDuration(file: string, deadlineAt: number): Promise<number |
   const ffprobe = process.env.FFPROBE_PATH;
   if (!ffprobe || deadlineAt - Date.now() < 500) return undefined;
   try { const { stdout } = await execFileAsync(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', file], { timeout: Math.min(deadlineAt - Date.now(), 10_000), windowsHide: true }); const value = Number(String(stdout).trim()); return Number.isFinite(value) ? value : undefined; } catch { return undefined; }
+}
+
+async function probeFrameRate(file: string, deadlineAt: number): Promise<number | undefined> {
+  const ffprobe = process.env.FFPROBE_PATH;
+  if (!ffprobe || deadlineAt - Date.now() < 500) return undefined;
+  try {
+    const { stdout } = await execFileAsync(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=r_frame_rate', '-of', 'default=noprint_wrappers=1:nokey=1', file], { timeout: Math.min(deadlineAt - Date.now(), 10_000), windowsHide: true });
+    const [numerator, denominator] = String(stdout).trim().split('/').map(Number);
+    const value = denominator ? numerator / denominator : numerator;
+    return Number.isFinite(value) && value > 0 ? value : undefined;
+  } catch { return undefined; }
 }
 
 async function resolveInput(url: string, deadlineAt: number, temps: string[], mediaHostAllowlist: string[] = []): Promise<{ clientUrl: string; input: string } | null> {
@@ -175,6 +187,16 @@ export async function assembleVideos(
     const trustedClip = resolved[0]?.clientUrl || null;
     trusted = trustedClip;
     if (!trustedClip) return finish(null, 'No trusted playable clip was available for assembly.');
+    const sceneDurations: Record<string, number> = {};
+    if (options?.assemblyPlan) {
+      for (let index = 0; index < resolved.length; index += 1) {
+        const duration = await probeDuration(resolved[index].input, deadlineAt);
+        const frameRate = await probeFrameRate(resolved[index].input, deadlineAt);
+        if (duration === undefined || frameRate === undefined || Math.abs(frameRate - options.assemblyPlan.frameRate) > 0.01) return finish(options?.publishable ? null : trustedClip, 'A stored-plan scene failed media measurement.');
+        const scene = options.assemblyPlan.scenes[index];
+        if (scene) sceneDurations[scene.sceneId] = duration;
+      }
+    }
     const ffmpeg = process.env.FFMPEG_PATH;
     if (!ffmpeg || resolved.length < 2) {
       return options?.publishable
@@ -194,6 +216,10 @@ export async function assembleVideos(
       windowsHide: true,
     });
     if (!(await probeMp4(output, deadlineAt))) return finish(options?.publishable ? null : trustedClip, 'Assembled media failed MP4 validation.');
+    if (options?.assemblyPlan) {
+      const outputFrameRate = await probeFrameRate(output, deadlineAt);
+      if (outputFrameRate === undefined || Math.abs(outputFrameRate - options.assemblyPlan.frameRate) > 0.01) return finish(options?.publishable ? null : trustedClip, 'Assembled media frame rate is outside the stored plan.');
+    }
     const actualDurationSeconds = await probeDuration(output, deadlineAt);
     if (options?.assemblyPlan && (actualDurationSeconds === undefined || !isWithinDurationTolerance(actualDurationSeconds, options.assemblyPlan.targetDurationSeconds, options.frameRate || 30))) return finish(options?.publishable ? null : trustedClip, 'Assembled media is outside the stored-plan duration tolerance.');
     const outputBytes = await readFile(output);
@@ -206,6 +232,7 @@ export async function assembleVideos(
         elapsedMs: Date.now() - startedAt,
         tts,
         outputBytes,
+        ...(options?.assemblyPlan ? { sceneDurations } : {}),
       };
     }
     if (!localStoreAllowed() || !process.env.FFMPEG_OUTPUT_DIR) {

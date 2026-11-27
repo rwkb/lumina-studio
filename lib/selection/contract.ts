@@ -61,6 +61,14 @@ export const OUTPUT_RATIOS = ['9:16', '4:5', '3:4', '1:1', '16:9'] as const;
 export const CTA_PLACEMENTS = ['none', 'opening', 'closing', 'caption-only'] as const;
 export const THUMBNAIL_FOCUSES = ['center', 'top-third', 'bottom-third'] as const;
 
+const APPROVED_RASTERS: Record<(typeof OUTPUT_RATIOS)[number], { width: number; height: number }> = {
+  '9:16': { width: 1080, height: 1920 },
+  '4:5': { width: 1080, height: 1350 },
+  '3:4': { width: 1080, height: 1440 },
+  '1:1': { width: 1080, height: 1080 },
+  '16:9': { width: 1920, height: 1080 },
+};
+
 const customOutputSchema = z.object({
   aspectRatio: z.enum(OUTPUT_RATIOS),
   width: z.number().int().positive().max(4096),
@@ -73,6 +81,8 @@ const customOutputSchema = z.object({
 }).superRefine((value, ctx) => {
   if (value.safeZone.left + value.safeZone.right >= 60) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['safeZone'], message: 'Horizontal safe zones leave no meaningful center' });
   if (value.safeZone.top + value.safeZone.bottom >= 60) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['safeZone'], message: 'Vertical safe zones leave no meaningful center' });
+  const raster = APPROVED_RASTERS[value.aspectRatio];
+  if (value.width !== raster.width || value.height !== raster.height) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['width'], message: 'Custom output must use an approved raster for its aspect ratio' });
 });
 export type CustomOutput = z.infer<typeof customOutputSchema>;
 export const CUSTOM_OUTPUT_DEFAULTS: CustomOutput = {
@@ -100,7 +110,8 @@ export const selectionSchema = z.object({
   if (value.durationSeconds !== undefined && value.durationSeconds !== DURATION_SECONDS[value.duration]) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['durationSeconds'], message: 'selection_conflict' });
   if (value.locale !== undefined && value.locale !== LOCALE_BY_LANGUAGE[value.language]) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['locale'], message: 'selection_conflict' });
   if (value.contractVersion !== undefined && value.contractVersion !== SELECTION_CONTRACT_VERSION) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['contractVersion'], message: 'selection_conflict' });
-  if (value.platform === 'Custom' && value.custom === undefined) return;
+  if (value.platform === 'Custom' && value.custom === undefined) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['custom'], message: 'Custom platform requires Custom output fields' });
+  if (value.platform !== 'Custom' && value.custom !== undefined) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['custom'], message: 'Custom output fields require the Custom platform' });
 });
 
 export const selectionV1Schema = selectionSchema;

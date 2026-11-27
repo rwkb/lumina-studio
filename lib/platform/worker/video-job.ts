@@ -11,6 +11,7 @@ import type { ScenePlan } from '@/lib/video/scene-planner';
 import type { ExecutionAdmission } from '@/lib/video/execution-admission';
 import type { SeedanceCapabilityManifest } from '@/lib/provider/seedance-capabilities';
 import { loadSeedanceCapabilities } from '@/lib/provider/seedance-capabilities';
+import { loadExecutionCapabilities } from '@/lib/platform/execution-capabilities';
 
 
 const MAX_PROVIDER_BYTES = 250 * 1024 * 1024;
@@ -124,7 +125,7 @@ async function publishBytes(
       if (!response.ok) throw new Error('Artifact upload failed');
     }
     if (adapter.completeArtifact) {
-      const completed = await adapter.completeArtifact({ artifactId: artifact.artifactId, requestId: job.requestId, outcome: 'ready', attestation: artifactAttestation(bytes, contentType) });
+      const completed = await adapter.completeArtifact({ artifactId: artifact.artifactId, requestId: job.requestId, outcome: 'ready' });
       if (completed.status !== 'ready') throw new Error('Artifact completion was not confirmed');
     }
     const delivery = await adapter.getArtifact(artifact.artifactId, job.requestId);
@@ -282,9 +283,15 @@ export async function runSeedReelVideoJob(
     const resolution = input.plan?.output.providerResolution || input.resolution || 'unresolved';
     const sceneErrors: string[] = [];
     const capability = configured ? (input.capability || (await loadSeedanceCapabilities()).manifest) : undefined;
-    if (configured && (!capability || capability.revision !== input.plan?.capabilityRevision)) throw new Error('capability_revision_mismatch');
-    const pendingScenes = configured && job.plan ? job.plan.scenes.filter((scene) => scene.status === 'pending' || scene.status === 'running') : [];
-    const batchScenes = configured && input.plan ? pendingScenes.slice(0, Math.max(1, input.admission?.concurrency || 1)) : input.plan?.scenes;
+    const execution = configured ? (await loadExecutionCapabilities()).manifest : undefined;
+    if (configured && (!capability || capability.revision !== input.plan?.capabilityRevision || !execution || execution.revision !== input.executionRevision || execution.revision !== job.plan?.executionRevision)) throw new Error('capability_revision_mismatch');
+    const invalidRunningScenes = configured && job.plan ? job.plan.scenes.filter((scene) => scene.status === 'running' && (!scene.taskId || (scene.leaseExpiresAt && Date.parse(scene.leaseExpiresAt) <= Date.now()))) : [];
+    invalidRunningScenes.forEach((scene) => { scene.status = 'failed'; scene.error = { code: 'scene_failed', message: scene.taskId ? 'Running scene lease expired.' : 'Running scene has no durable provider task.' }; });
+    const pendingScenes = configured && job.plan ? job.plan.scenes.filter((scene) => scene.status === 'pending') : [];
+    const runningScenes = configured && job.plan ? job.plan.scenes.filter((scene) => scene.status === 'running' && Boolean(scene.taskId)) : [];
+    const resumableScenes = [...pendingScenes, ...runningScenes];
+    const batchScenes = configured && input.plan ? resumableScenes.slice(0, Math.max(1, input.admission?.concurrency || 1)) : input.plan?.scenes;
+    const resumeTaskIds = Object.fromEntries(runningScenes.map((scene) => [scene.sceneId, scene.taskId as string]));
     const executionPlan = input.plan && batchScenes && configured ? { ...input.plan, scenes: input.plan.scenes.filter((scene) => batchScenes.some((candidate) => candidate.sceneId === scene.sceneId)) } : input.plan;
     const generated = await generateVideos(resolvedInput.keyframes, resolvedInput.product, input.script, {
       duration,
@@ -295,15 +302,16 @@ export async function runSeedReelVideoJob(
       totalDeadlineMs: 140_000,
       plan: executionPlan,
       capability,
+      resumeTaskIds,
       onTaskCreated: async (sceneId, taskId) => {
         const scene = job.plan?.scenes.find((item) => item.sceneId === sceneId);
-        if (scene) { scene.status = 'running'; scene.taskId = taskId; }
+        if (scene) { scene.status = 'running'; scene.taskId = taskId; scene.leaseExpiresAt = new Date(Date.now() + 120_000).toISOString(); }
         job.checkpoint = { nextSceneIndex: job.plan?.scenes.findIndex((item) => item.sceneId === sceneId) || 0, revision: job.plan?.planHash || '' };
         await persist(adapter, job);
       },
       onVideo: async (video) => {
         const scene = job.plan?.scenes.find((item) => item.sceneId === video.id);
-        if (scene) { scene.status = 'succeeded'; scene.taskId = video.taskId; }
+        if (scene) { scene.status = 'succeeded'; scene.taskId = video.taskId; scene.leaseExpiresAt = undefined; }
         stage(job, 'video', 'running', {
           source: sourceFor(adapter),
           taskId: video.taskId,
@@ -354,7 +362,7 @@ export async function runSeedReelVideoJob(
       playbackVideos.push({ ...video, videoUrl: published.videoUrl, posterUrl: poster?.url || video.posterUrl });
       resultVideos.push(safeVideo(video, published.videoUrl, published.artifactId, configured, poster?.url || '', poster?.artifactId));
       const sceneRecord = job.plan?.scenes.find((item) => item.sceneId === video.id);
-      if (sceneRecord) { sceneRecord.status = 'succeeded'; sceneRecord.artifactId = published.artifactId; sceneRecord.actualDurationSeconds = sceneRecord.requestedDurationSeconds; }
+      if (sceneRecord) { sceneRecord.status = 'succeeded'; sceneRecord.artifactId = published.artifactId; }
       stage(job, 'video', 'running', {
         source: sourceFor(adapter),
         taskId: video.taskId,
@@ -390,11 +398,17 @@ export async function runSeedReelVideoJob(
         requestId: job.requestId,
         deadlineMs: 30_000,
         publishable: configured,
-        assemblyPlan: input.plan ? { planHash: input.plan.planHash, targetDurationSeconds: input.plan.targetDurationSeconds, frameRate: 30, transitionSeconds: 0.25, scenes: input.plan.scenes.map((scene) => ({ sceneId: scene.sceneId, path: playbackVideos.find((video) => video.id === scene.sceneId)?.videoUrl || '', trimStartSeconds: 0, trimEndSeconds: scene.trimSeconds, startSeconds: scene.startSeconds, endSeconds: scene.endSeconds })) } : undefined,
+        assemblyPlan: input.plan ? { planHash: input.plan.planHash, targetDurationSeconds: input.plan.targetDurationSeconds, frameRate: capability?.frameRate || 30, transitionSeconds: 0.25, scenes: input.plan.scenes.map((scene) => ({ sceneId: scene.sceneId, path: playbackVideos.find((video) => video.id === scene.sceneId)?.videoUrl || '', trimStartSeconds: 0, trimEndSeconds: scene.trimSeconds, startSeconds: scene.startSeconds, endSeconds: scene.endSeconds })) } : undefined,
         mediaHostAllowlist: configured && adapter.config.artifactDeliveryBaseUrl
           ? [new URL(adapter.config.artifactDeliveryBaseUrl).hostname]
           : [],
       });
+    if (assembly.sceneDurations && job.plan) {
+      job.plan.scenes.forEach((scene) => {
+        const measured = assembly.sceneDurations?.[scene.sceneId];
+        if (measured !== undefined) scene.actualDurationSeconds = measured;
+      });
+    }
     let assemblyArtifactId: string | undefined;
     let assemblyUrl: string | null = configured ? null : assembly.videoUrl;
     if (configured && assembly.outputBytes) {
@@ -425,7 +439,7 @@ export async function runSeedReelVideoJob(
       ...(sceneErrors.length > 0 ? { degradationCode: 'scene_partial_failure' } : {}),
       ...(input.selection ? { selection: input.selection } : {}),
       ...(input.plan ? { scenes: job.plan?.scenes } : {}),
-      assemblyMeasurement: { targetDurationSeconds: duration, ...(assembly.actualDurationSeconds !== undefined ? { actualDurationSeconds: assembly.actualDurationSeconds } : {}), toleranceSeconds: Math.max(0.10, 1 / 30), withinTolerance: assemblyReady },
+      assemblyMeasurement: { targetDurationSeconds: duration, ...(assembly.actualDurationSeconds !== undefined ? { actualDurationSeconds: assembly.actualDurationSeconds } : {}), toleranceSeconds: Math.max(0.10, 1 / (capability?.frameRate || 30)), withinTolerance: assemblyReady },
       generation: { duration, resolution },
     };
     if (configured) {

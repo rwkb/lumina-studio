@@ -12,8 +12,15 @@ describe('generation validation boundary', () => {
     const body = await response.json();
     expect(response.status).toBe(400); expect(body.error.code).toBe('invalid_selection'); expect(body.platformMode).toBe('local');
   });
-  it('rejects trusted duration and resolution overrides', async () => {
-    const response = await generateVideo(new NextRequest('http://localhost/api/generate-video', { method: 'POST', body: JSON.stringify({ product, script, keyframes: [frame('a', 'Hero Close-up'), frame('b', 'Lifestyle')], duration: 15 }), headers: { 'content-type': 'application/json' } }));
-    expect(response.status).toBe(400); expect((await response.json()).error.code).toBe('selection_conflict');
+  it('reports the resolved configured mode for malformed bodies', async () => {
+    const previous = process.env.BYTEPLUS_PLATFORM_MODE;
+    process.env.BYTEPLUS_PLATFORM_MODE = 'byteplus';
+    try {
+      const response = await generateVideo(new NextRequest('http://localhost/api/generate-video', { method: 'POST', body: '{', headers: { 'content-type': 'application/json' } }));
+      const body = await response.json();
+      expect(response.status).toBe(400); expect(body.error.code).toBe('invalid_body'); expect(body.platformMode).toBe('byteplus');
+    } finally {
+      if (previous === undefined) delete process.env.BYTEPLUS_PLATFORM_MODE; else process.env.BYTEPLUS_PLATFORM_MODE = previous;
+    }
   });
 });

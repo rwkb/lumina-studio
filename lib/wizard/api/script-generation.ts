@@ -6,6 +6,8 @@ import { resolveSelection } from '@/lib/selection/contract';
 import { buildDemoScript } from '@/lib/selection/demo';
 import { buildScriptPrompt } from '@/lib/selection/prompts';
 import { validateSelectionLanguage } from '@/lib/selection/language';
+import { getPlatformConfig, isLocalProviderEnabled } from '@/lib/platform/config';
+import { isDecisionUnresolved } from '@/lib/selection/decision-gates';
 
 export const SYSTEM_PROMPT = `You are an expert video script writer for fashion and beauty brands.
 Generate engaging, platform-optimized short-form video scripts that drive conversions.
@@ -127,7 +129,9 @@ export async function generateScript(
   options?: { demoMode?: boolean; failClosed?: boolean },
 ): Promise<VideoScript> {
   const failClosed = options?.failClosed === true;
-  const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || (!failClosed && !process.env.ARK_API_KEY);
+  const platform = getPlatformConfig();
+  const directProviderAllowed = platform.mode === 'byteplus' || (isLocalProviderEnabled(platform) && !isDecisionUnresolved('DEC-006'));
+  const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !directProviderAllowed;
   if (demoMode) return fallbackScript(product, variant, 'Demo/fallback mode enabled', { elapsedMs: 0 });
 
   try {

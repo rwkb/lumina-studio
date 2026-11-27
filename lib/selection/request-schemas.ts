@@ -12,6 +12,9 @@ export const productDraftSchema = z.object({
   name: requiredText(80), description: requiredText(600), brandNotes: codePointString(400),
   platform: z.enum(PLATFORM_LABELS), style: z.enum(STYLE_LABELS), duration: z.enum(DURATION_LABELS), language: z.enum(LANGUAGE_LABELS),
   custom: customOutputSchema.optional(),
+}).superRefine((product, ctx) => {
+  if (product.platform === 'Custom' && !product.custom) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['custom'], message: 'Custom platform requires Custom output fields' });
+  if (product.platform !== 'Custom' && product.custom) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['custom'], message: 'Custom output fields require the Custom platform' });
 });
 export const scriptSchema = z.object({
   hook: requiredText(8000), body: requiredText(8000), cta: requiredText(8000), voiceover: requiredText(8000), seedancePrompt: requiredText(8000), caption: requiredText(8000), hashtags: requiredText(8000),

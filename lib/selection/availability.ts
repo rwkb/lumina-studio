@@ -21,16 +21,17 @@ export function buildSelectionAvailability(platformMode: PlatformMode, capabilit
     const allowed = (isDecisionUnresolved('DEC-001') ? [15, 30] : [15, 30, 60] as Array<15 | 30 | 60>)
       .filter((value) => {
         const selection = resolveSelection({ platform: profile.label, style: 'Clean Luxury', duration: `${value}s`, language: 'English' });
-        const planned = planScenes({
-          selection,
-          keyframeIds: ['availability-kf-1', 'availability-kf-2'],
-          capability,
-          approvedProductMaxScenes: 12,
-          decision001Approved: false,
-          output,
+        return [2, 3, 4].some((keyframeCount) => {
+          const planned = planScenes({
+            selection,
+            keyframeIds: Array.from({ length: keyframeCount }, (_, index) => `availability-kf-${index + 1}`),
+            capability,
+            approvedProductMaxScenes: 12,
+            decision001Approved: false,
+            output,
+          });
+          return planned.ok && admitExecution(planned.plan, capability, execution).admitted;
         });
-        if (!planned.ok) return false;
-        return admitExecution(planned.plan, capability, execution).admitted;
       });
     return [profile.id, { status: allowed.length > 0 ? 'available' as const : 'capability-unavailable' as const, ...(allowed.length > 0 ? {} : { reasonCode: 'selection_unavailable' as const }), allowedDurations: allowed, outputs: [productOutput] }];
   })) as Record<PlatformProfileId, ProfileAvailability>;

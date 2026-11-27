@@ -143,9 +143,8 @@ export class LocalPlatformAdapter implements PlatformAdapter {
     const artifact = artifacts.get(input.artifactId);
     if (!artifact || artifact.status !== 'pending') throw new PlatformAdapterError('Artifact completion is unavailable', 409);
     if (input.outcome === 'ready') {
-      const attestation = input.attestation;
-      if (!attestation || artifact.contentType !== attestation.observedContentType || artifact.byteSize !== attestation.observedByteSize || !/^[a-f0-9]{64}$/i.test(attestation.sha256)) throw new PlatformAdapterError('Artifact attestation is invalid', 400);
-      artifact.metadata = { ...(artifact.metadata || {}), observedContentType: attestation.observedContentType, observedByteSize: attestation.observedByteSize, observedMagicBytes: attestation.observedMagicBytes, sha256: attestation.sha256 };
+      const metadata = artifact.metadata || {};
+      if (metadata.observedContentType !== artifact.contentType || metadata.observedByteSize !== artifact.byteSize || typeof metadata.observedMagicBytes !== 'string' || typeof metadata.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(metadata.sha256)) throw new PlatformAdapterError('Artifact attestation is invalid', 400);
     }
     artifact.status = input.outcome;
     artifacts.set(artifact.artifactId, artifact);
