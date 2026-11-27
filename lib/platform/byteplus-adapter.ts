@@ -65,7 +65,7 @@ function safeStageStatus(value: unknown): StageRecord['status'] {
 function safeMetadata(value: unknown): Record<string, string | number | boolean> | undefined {
   const input = recordValue(value);
   if (!input) return undefined;
-  const allowed = new Set(['adapter', 'region', 'asynchronous', 'duration', 'resolution', 'keyframeCount', 'localOnly', 'fetchedServerSide', 'signedDeliveryValidated', 'sourceArtifactId']);
+  const allowed = new Set(['adapter', 'region', 'asynchronous', 'duration', 'resolution', 'keyframeCount', 'localOnly', 'fetchedServerSide', 'signedDeliveryValidated', 'sourceArtifactId', 'observedContentType', 'observedByteSize', 'sha256']);
   const output: Record<string, string | number | boolean> = {};
   for (const [key, item] of Object.entries(input)) {
     if (!allowed.has(key)) continue;
@@ -299,6 +299,7 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
         contentType: input.contentType,
         byteSize: input.byteSize,
         filename: input.filename,
+        metadata: input.metadata,
       }),
     });
     const rawArtifact = recordValue(value.artifact);

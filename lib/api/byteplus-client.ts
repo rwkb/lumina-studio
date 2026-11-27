@@ -7,6 +7,9 @@
  * - Seedance: Video generation from images
  */
 
+import type { SeedanceCapabilityManifest } from '@/lib/provider/seedance-capabilities';
+import { assertSeedanceDecoder, encodeSeedanceScene, type PlannedSceneInput } from '@/lib/provider/seedance-encoders';
+
 const TRANSIENT_STATUS_CODES = new Set([408, 425, 429, 500, 502, 503, 504]);
 const MAX_RETRY_ATTEMPTS = 3;
 const RETRY_BACKOFF_MS = 300;
@@ -275,7 +278,41 @@ export async function generateImageFromPrompt(
   return (await generateImageFromPromptWithMetadata(prompt, options)).imageUrl;
 }
 
-/** Generate a video from an image using Seedance. */
+/** Capability-approved Seedance create boundary. Callers can only submit a stored planned scene. */
+export async function createSeedanceTask(scene: PlannedSceneInput, capability: SeedanceCapabilityManifest): Promise<{ taskId: string; requestId?: string }> {
+  const startedAt = Date.now();
+  const { API_BASE, API_KEY } = getConfig();
+  if (!API_KEY) throw new BytePlusClientError('BytePlus credentials are not configured', { code: 'configuration' });
+  const encoded = encodeSeedanceScene(scene, capability);
+  const { data, requestId } = await requestWithRetry(`${API_BASE}/contents/generations/tasks`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${API_KEY}` }, body: JSON.stringify(encoded) }, { deadlineMs: capability.execution.perTaskDeadlineSeconds * 1000, startedAt });
+  const taskId = data.id || data.task_id;
+  if (typeof taskId !== 'string' || !taskId || taskId.length > 256) throw new BytePlusClientError('BytePlus returned no video task ID', { requestId, elapsedMs: Date.now() - startedAt });
+  return { taskId, requestId };
+}
+
+/** Capability-approved status boundary; decoder identity is checked before any provider call. */
+export async function pollSeedanceTask(taskId: string, capability: SeedanceCapabilityManifest): Promise<VideoGenerationResult> {
+  assertSeedanceDecoder(capability);
+  if (!/^[A-Za-z0-9._:-]{1,256}$/.test(taskId)) throw new BytePlusClientError('BytePlus task ID is invalid', { code: 'provider' });
+  const startedAt = Date.now();
+  const { API_BASE, API_KEY } = getConfig();
+  if (!API_KEY) throw new BytePlusClientError('BytePlus credentials are not configured', { code: 'configuration' });
+  const deadlineMs = capability.execution.perTaskDeadlineSeconds * 1000;
+  let pollDelayMs = 1_000;
+  let lastRequestId: string | undefined;
+  while (Date.now() - startedAt < deadlineMs) {
+    const result = await requestWithRetry(`${API_BASE}/contents/generations/tasks/${encodeURIComponent(taskId)}`, { headers: { Authorization: `Bearer ${API_KEY}` } }, { deadlineMs, startedAt });
+    lastRequestId = result.requestId || lastRequestId;
+    const data = result.data;
+    const videoUrl = data.output?.url || data.output?.video_url || data.content?.video_url;
+    if ((data.status === 'completed' || data.status === 'succeeded') && typeof videoUrl === 'string' && videoUrl.startsWith('https://')) return { videoUrl, taskId, requestId: lastRequestId, elapsedMs: Date.now() - startedAt };
+    if (data.status === 'failed' || data.status === 'cancelled' || data.status === 'canceled') throw new BytePlusClientError('BytePlus video task failed', { code: 'terminal', requestId: lastRequestId, taskId, elapsedMs: Date.now() - startedAt });
+    await wait(Math.min(pollDelayMs, Math.max(0, deadlineMs - (Date.now() - startedAt))));
+    pollDelayMs = Math.min(Math.round(pollDelayMs * 1.5), 5_000);
+  }
+  throw new BytePlusClientError('BytePlus video task timed out', { code: 'timeout', taskId, requestId: lastRequestId, elapsedMs: Date.now() - startedAt });
+}
+
 export async function generateVideoFromImage(
   imageUrl: string,
   options?: {

@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
     if (configured && sourceArtifactId) {
       const source = await adapter.getArtifact(sourceArtifactId, requestId);
       if (!source?.downloadUrl || !isArtifactUrlAllowed(source.downloadUrl, config)) return publicErrorResponse(requestId, startedAt, 'artifact_unavailable', 'Configured source artifact delivery is unavailable.', 503, config.mode);
-      generationProduct = { ...generationProduct, imageUrl: source.downloadUrl };
+      generationProduct = { ...product, imageUrl: source.downloadUrl };
     }
     const result = regenerateIndex !== undefined
       ? await regenerateKeyframe(generationProduct, script as VideoScript, regenerateIndex, { demoMode, failClosed: configured })

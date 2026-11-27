@@ -1,0 +1,6 @@
+import { describe, expect, it } from 'vitest';
+import { admitExecution } from '@/lib/video/execution-admission';
+import { planScenes } from '@/lib/video/scene-planner';
+import { resolveSelection } from '@/lib/selection/contract';
+import { provider, execution } from './capability-manifest.test';
+describe('durable execution admission', () => { it('admits a bounded synthetic plan', () => { const planned = planScenes({ selection: resolveSelection({ platform: 'TikTok', style: 'Clean Luxury', duration: '15s', language: 'English' }), keyframeIds: ['a', 'b'], capability: provider as never, approvedProductMaxScenes: 12 }); expect(planned.ok).toBe(true); if (planned.ok) expect(admitExecution(planned.plan, provider as never, execution as never).admitted).toBe(true); }); it('rejects a worker deadline that cannot contain the batch', () => { const planned = planScenes({ selection: resolveSelection({ platform: 'TikTok', style: 'Clean Luxury', duration: '15s', language: 'English' }), keyframeIds: ['a', 'b'], capability: provider as never, approvedProductMaxScenes: 12 }); if (planned.ok) expect(admitExecution(planned.plan, provider as never, { ...execution, workerDeadlineSeconds: 1 } as never).admitted).toBe(false); }); });

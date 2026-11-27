@@ -11,6 +11,32 @@ export interface PublicError {
   message: string;
 }
 
+export interface SelectionSnapshot {
+  contractVersion: string;
+  platform: string;
+  style: string;
+  language: string;
+  durationSeconds: 15 | 30 | 60;
+  keyframeIds: string[];
+  selected?: Record<string, string | number | boolean>;
+  resolved?: Record<string, string | number | boolean>;
+}
+export interface SceneResult {
+  sceneId: string;
+  sourceKeyframeId: string;
+  status: 'pending' | 'running' | 'succeeded' | 'failed';
+  requestedDurationSeconds: number;
+  actualDurationSeconds?: number;
+  trimSeconds?: number;
+  startSeconds?: number;
+  endSeconds?: number;
+  artifactId?: string;
+  taskId?: string;
+  error?: PublicError;
+}
+export type Fulfillment = 'fulfilled' | 'partial' | 'preview-only' | 'unavailable';
+export interface AssemblyMeasurement { targetDurationSeconds: number; actualDurationSeconds?: number; toleranceSeconds?: number; withinTolerance?: boolean; }
+export interface ScenePlanRecord { planId: string; planHash: string; capabilityRevision: string; executionRevision?: string; scenes: SceneResult[]; transitionSeconds: number; targetDurationSeconds: number; }
 export interface ProjectRecord {
   projectId: string;
   ownerId?: string;
@@ -76,6 +102,11 @@ export interface JobVideoResult {
     [key: string]: unknown;
   };
   generation?: { duration: number; resolution: string };
+  selection?: SelectionSnapshot;
+  scenes?: SceneResult[];
+  fulfillment?: Fulfillment;
+  degradationCode?: string;
+  assemblyMeasurement?: AssemblyMeasurement;
 }
 
 export interface JobRecord {
@@ -92,6 +123,14 @@ export interface JobRecord {
   stages: StageRecord[];
   artifacts: ArtifactRecord[];
   metadata?: Record<string, string | number | boolean>;
+  selection?: SelectionSnapshot;
+  plan?: ScenePlanRecord;
+  fulfillment?: Fulfillment;
+  degradationCode?: string;
+  retryGeneration?: number;
+  checkpoint?: { nextSceneIndex: number; revision: string };
+  assemblyMeasurement?: AssemblyMeasurement;
+  telemetry?: Record<string, string | number | boolean>;
   result?: JobVideoResult;
 }
 

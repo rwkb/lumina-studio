@@ -1,0 +1,3 @@
+import { describe, expect, it } from 'vitest';
+import { attestImageBytes } from '@/lib/platform/media-artifacts';
+describe('image artifact attestation', () => { it('requires observed magic bytes and records a digest', () => { const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]); const result = attestImageBytes(bytes, 'image/png'); expect(result.observedContentType).toBe('image/png'); expect(result.observedByteSize).toBe(bytes.byteLength); expect(result.sha256).toMatch(/^[a-f0-9]{64}$/); }); it('rejects spoofed content types', () => { expect(() => attestImageBytes(new Uint8Array([1, 2, 3]), 'image/png')).toThrow(); }); });

@@ -19,7 +19,8 @@ export async function POST(
 
   try {
     const body = await readBoundedJson(request);
-    const outcome = body.outcome === 'failed' ? 'failed' : 'ready';
+    if (body.outcome !== 'failed' && body.outcome !== 'ready') return errorResponse(requestId, startedAt, 'Artifact outcome is invalid', 400, config.mode);
+    const outcome = body.outcome;
     const adapter = getPlatformAdapter(config);
     if (!adapter.completeArtifact) {
       return errorResponse(requestId, startedAt, 'Artifact completion is unavailable', 404, config.mode);

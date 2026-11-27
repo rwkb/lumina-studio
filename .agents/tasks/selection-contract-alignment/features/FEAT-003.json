@@ -1,0 +1,51 @@
+{
+  "id": "FEAT-003",
+  "type": "feat",
+  "description": "Add evidence-gated provider capability and execution admission, total-duration scene planning, plan-bound worker/assembly/artifact behavior, additive telemetry, resume safe interim, and read-only release verification. This feature depends on FEAT-001 and FEAT-002; missing credentialed evidence and unresolved decisions keep configured work unavailable.",
+  "status": "completed",
+  "steps": [
+    "Add scripts/verify-seedance-contract.mjs with an explicit opt-in, --ack-cost, one minimum accepted-duration scene limit, redacted evidence output outside committed paths, and no secret/raw-response logging. Add strict provider and deployment execution manifest loaders in lib/provider/seedance-capabilities.ts and lib/platform/execution-capabilities.ts; use only synthetic redacted fixtures in ordinary tests and do not commit inferred model/payload/duration/resolution values.",
+    "Split the video boundary in lib/api/byteplus-client.ts into named capability-approved encoder/decoder operations and update lib/platform/config.ts, adapters, BytePlus adapter, and local opt-in handling so absent/stale/unverified/mismatched manifests fail closed with provider_capability_unverified. Do not enable local direct provider calls without the explicit server-only flag and verified capability.",
+    "Create lib/video/scene-planner.ts, execution-admission.ts, and assembly-plan.ts. Implement deterministic ordered keyframe expansion, discrete capability duration DP, 0.25-second xfade coverage, tail trim with 1-second minimum, exact total timeline, stable hashes/IDs, conservative concurrency/rate/deadline/continuation/job-wall admission, and decision-required 60-second gating. Add exact profile output intersection with no nearest 9:16 coercion and feed/custom decision gates.",
+    "Extend lib/platform/contracts.ts, adapters, job route and generate-video dispatch with additive SelectionSnapshot/ScenePlan/SceneResult/fulfillment/telemetry fields and idempotency inputs. Refactor lib/platform/worker/video-job.ts and lib/wizard/api/video-generation.ts to execute durable-batched-v1 from stored plans, persist task/checkpoint/lease state, publish owned provider artifacts only, mark partial/failed scenes without final assembly, and never import fallback media in configured mode.",
+    "Refactor lib/wizard/api/assembly.ts to accept AssemblyPlan, probe every MP4 input/output, apply exact trims and 0.25-second crossfades, enforce max(0.10s, one-frame) tolerance, and publish only after every stored-plan scene succeeds. Keep successful individual scene artifacts available as partial records and keep TTS unavailable.",
+    "Add the disabled POST /api/jobs/[jobId]/resume-scenes route and safe 404/zero-call tests. Implement the enabled branch only if a reviewed DEC-008 signed caller identity, replay/expiry, server-derived project scope, and narrow authorization adapter contract exists; otherwise preserve the non-disclosing disabled response and do not treat client project/job IDs as authorization.",
+    "Harden product-image-field.tsx, media-artifacts.ts, artifact upload/completion routes, and adapters with HTTPS-only copy, typed safe errors, owned source artifacts, observed size/type/magic-byte/SHA-256 upload attestation, compare-and-set completion, and zero generation calls for invalid/raced/incomplete uploads.",
+    "Add lib/selection/telemetry.ts, redaction, additive public/job projection, SA/result selected-versus-resolved disclosures, scripts/verify-selection-traceability.mjs, and scripts/verify-iga-readiness.mjs. The IGA check may inspect .iga/project.json and documented read-only runtime facts only; unknown worker/continuation/reserve facts remain blockers and no deploy/env/secret/traffic command is allowed.",
+    "Add capability, planner/admission, provider adapter, job/partial failure, resume, assembly, image artifact, job projection, telemetry redaction, browser fail-closed, traceability, and IGA readiness tests. Add the final full no-deploy validation command set and ensure unresolved DEC-001/002/003/005/006/007/008 entries remain visible with safe behavior."
+  ],
+  "acceptance_criteria": [
+    "No configured provider task is created unless the named provider encoder, verified provider manifest, verified execution manifest, output profile, immutable plan, and admission check all pass.",
+    "15/30/60 represent final assembled timeline durations; 60 seconds remains visible but decision-required until DEC-001, and every infeasible plan fails before provider calls.",
+    "Configured scene failure produces partial/failed state with no assembled artifact or local fallback substitution; assembly publishes only an in-tolerance plan-bound output after all scenes succeed.",
+    "Resume stays disabled and non-disclosing with zero provider calls until DEC-008's server-verified ownership contract is approved; successful scenes are never retried.",
+    "Artifact, job, telemetry, and public projections contain IDs and selected/resolved fields but no credentials, signed query strings, prompts, data URLs, raw provider responses, or image bytes."
+  ],
+  "verification": [
+    "Run npm run test:unit and confirm capability-manifest, scene-planner, execution-admission, assembly-filter, and telemetry-redaction tests pass.",
+    "Run npm run test:integration and confirm provider-adapter, video-job, resume-scenes, image-artifact, job-projection, and selection-availability tests pass with zero calls for blocked fixtures.",
+    "Run npm run test:assembly and confirm FFmpeg/ffprobe fixtures preserve order and stay within max(0.10s, one frame), while out-of-tolerance and missing-scene outputs are not published.",
+    "Run npm run test:browser and confirm configured-fail-closed, upload ownership, availability, and accessibility tests pass without external requests.",
+    "Run npm run verify:selection-traceability, npm run verify:iga-readiness, npm run verify:byteplus-migration, npm run verify:phase2-assets, npm run typecheck, npm run lint, npm run build, and git diff --check; no deploy, secret mutation, provider call, or unrelated pre-existing file change may appear."
+  ],
+  "blocked_reason": null,
+  "findings": "FEAT-003 is complete with configured video still fail-closed because DEC-001/002/003/005/006/007/008 and provider/execution evidence remain unresolved. Added strict redacted capability loaders, named Seedance boundaries, deterministic total-duration planner/admission, plan-bound durable worker and xfade assembly semantics, disabled non-disclosing resume, HTTPS image attestation, additive redacted telemetry/projections, and read-only traceability/IGA checks. Existing unrelated untracked .agents/.kiro files and .iga/project.json were preserved. No credentialed smoke, deployment, secret/environment mutation, or provider call was run. Exact final verification command chain: `npm run test:unit; npm run test:integration; npm run test:assembly; npm run test:browser; npm run test:demo-no-network; npm run verify:selection-traceability; npm run verify:iga-readiness; npm run verify:byteplus-migration; npm run verify:phase2-assets; npm run typecheck; npm run lint; npm run build; git diff --check`. Results: all commands exited 0; unit 14 files/31 tests passed; integration 8 files/11 tests passed; assembly 2 files/2 tests passed; browser 4 files/4 tests passed; demo-no-network 1 file/1 test passed; traceability passed with 16 implementation boundaries; IGA passed read-only with execution facts explicitly unknown/blocking; migration and phase-2 asset checks passed; typecheck passed; lint passed with the five pre-existing no-img-element warnings; build passed; git diff --check passed.",
+  "verification_results": {
+    "commands": [
+      "npm run test:unit",
+      "npm run test:integration",
+      "npm run test:assembly",
+      "npm run test:browser",
+      "npm run test:demo-no-network",
+      "npm run verify:selection-traceability",
+      "npm run verify:iga-readiness",
+      "npm run verify:byteplus-migration",
+      "npm run verify:phase2-assets",
+      "npm run typecheck",
+      "npm run lint",
+      "npm run build",
+      "git diff --check"
+    ],
+    "result": "all passed; lint retained five pre-existing @next/next/no-img-element warnings; no credentialed provider, deployment, secret, environment, DNS, or traffic operation was run"
+  }
+}

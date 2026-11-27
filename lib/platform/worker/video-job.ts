@@ -1,11 +1,16 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
-import { assembleVideos } from '@/lib/wizard/api/assembly';
+import { assembleVideos, type AssemblyResult } from '@/lib/wizard/api/assembly';
 import { generateVideos } from '@/lib/wizard/api/video-generation';
 import type { GeneratedVideo, Keyframe, ProductDraft, VideoScript } from '@/lib/wizard/types';
 import { isArtifactUrlAllowed } from '../artifact-url-policy';
 import type { PlatformAdapter } from '../adapters';
 import type { ArtifactRecord, JobRecord, JobVideoResult, StageRecord } from '../contracts';
+import type { ScenePlan } from '@/lib/video/scene-planner';
+import type { ExecutionAdmission } from '@/lib/video/execution-admission';
+import type { SeedanceCapabilityManifest } from '@/lib/provider/seedance-capabilities';
+import { loadSeedanceCapabilities } from '@/lib/provider/seedance-capabilities';
+
 
 const MAX_PROVIDER_BYTES = 250 * 1024 * 1024;
 const PROVIDER_FETCH_TIMEOUT_MS = 20_000;
@@ -17,6 +22,11 @@ export interface SeedReelVideoJobInput {
   duration?: number;
   resolution?: string;
   sourceArtifactId?: string;
+  plan?: ScenePlan;
+  admission?: ExecutionAdmission;
+  capabilityRevision?: string;
+  executionRevision?: string;
+  capability?: SeedanceCapabilityManifest;
 }
 
 function now(): string {
@@ -243,15 +253,26 @@ export async function runSeedReelVideoJob(
   const startedAt = Date.now();
   const configured = adapter.config.mode === 'byteplus';
   const artifactIds: string[] = [];
+  if (configured && (!input.plan || !input.admission?.admitted || input.plan.capabilityRevision !== input.capabilityRevision)) {
+    job.status = 'failed';
+    job.error = { code: 'provider_capability_unverified', message: 'Configured video execution requires a verified immutable plan.' };
+    await persist(adapter, job);
+    return job;
+  }
   job.status = 'running';
+  if (input.plan) {
+    job.plan = { planId: input.plan.planId, planHash: input.plan.planHash, capabilityRevision: input.plan.capabilityRevision, executionRevision: input.executionRevision, transitionSeconds: input.plan.transitionSeconds, targetDurationSeconds: input.plan.targetDurationSeconds, scenes: input.plan.scenes.map((scene) => ({ sceneId: scene.sceneId, sourceKeyframeId: scene.sourceKeyframeId, status: 'pending', requestedDurationSeconds: scene.requestedDurationSeconds, trimSeconds: scene.trimSeconds, startSeconds: scene.startSeconds, endSeconds: scene.endSeconds })) };
+  }
   stage(job, 'video', 'running', { source: sourceFor(adapter), requestId: job.requestId });
   await persist(adapter, job);
 
   try {
     const resolvedInput = await resolveWorkerInputs(adapter, input, job.requestId);
-    const duration = input.duration || Number.parseInt(input.product.duration, 10) || 30;
-    const resolution = input.resolution || '9:16_720p';
+    const duration = input.plan?.targetDurationSeconds || Number.parseInt(input.product.duration, 10) || 30;
+    const resolution = input.plan?.output.providerResolution || input.resolution || 'unresolved';
     const sceneErrors: string[] = [];
+    const capability = configured ? (input.capability || (await loadSeedanceCapabilities()).manifest) : undefined;
+    if (configured && (!capability || capability.revision !== input.plan?.capabilityRevision)) throw new Error('capability_revision_mismatch');
     const generated = await generateVideos(resolvedInput.keyframes, resolvedInput.product, input.script, {
       duration,
       resolution,
@@ -259,6 +280,8 @@ export async function runSeedReelVideoJob(
       failClosed: configured,
       continueOnError: configured,
       totalDeadlineMs: 140_000,
+      plan: input.plan,
+      capability,
       onVideo: async (video) => {
         stage(job, 'video', 'running', {
           source: sourceFor(adapter),
@@ -327,14 +350,17 @@ export async function runSeedReelVideoJob(
     });
     await persist(adapter, job);
 
-    const assembly = await assembleVideos(playbackVideos, {
-      requestId: job.requestId,
-      deadlineMs: 30_000,
-      publishable: configured,
-      mediaHostAllowlist: configured && adapter.config.artifactDeliveryBaseUrl
-        ? [new URL(adapter.config.artifactDeliveryBaseUrl).hostname]
-        : [],
-    });
+    const assembly: AssemblyResult = sceneErrors.length > 0
+      ? { videoUrl: null, source: configured ? 'byteplus' : 'fallback', status: 'error', error: 'Assembly waits for every stored-plan scene to succeed.', requestId: job.requestId, elapsedMs: 0, tts: { status: 'unavailable', error: 'TTS is not configured.' } }
+      : await assembleVideos(playbackVideos, {
+        requestId: job.requestId,
+        deadlineMs: 30_000,
+        publishable: configured,
+        assemblyPlan: input.plan ? { planHash: input.plan.planHash, targetDurationSeconds: input.plan.targetDurationSeconds, frameRate: 30, transitionSeconds: 0.25, scenes: input.plan.scenes.map((scene) => ({ sceneId: scene.sceneId, path: playbackVideos.find((video) => video.id === scene.sceneId)?.videoUrl || '', trimStartSeconds: 0, trimEndSeconds: scene.trimSeconds, startSeconds: scene.startSeconds, endSeconds: scene.endSeconds })) } : undefined,
+        mediaHostAllowlist: configured && adapter.config.artifactDeliveryBaseUrl
+          ? [new URL(adapter.config.artifactDeliveryBaseUrl).hostname]
+          : [],
+      });
     let assemblyArtifactId: string | undefined;
     let assemblyUrl: string | null = configured ? null : assembly.videoUrl;
     if (configured && assembly.outputBytes) {

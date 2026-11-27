@@ -1,6 +1,8 @@
 /** Video generation through BytePlus Seedance with explicit fallback metadata. */
 
-import { BytePlusClientError, generateVideoFromImage } from '@/lib/api/byteplus-client';
+import { BytePlusClientError, generateVideoFromImage, createSeedanceTask, pollSeedanceTask } from '@/lib/api/byteplus-client';
+import type { SeedanceCapabilityManifest } from '@/lib/provider/seedance-capabilities';
+import type { ScenePlan } from '@/lib/video/scene-planner';
 import type { GeneratedVideo, Keyframe, ProductDraft, VideoScript } from '../types';
 import { FALLBACK_VIDEO_URL } from '../fallback-data';
 import { resolveSelection } from '@/lib/selection/contract';
@@ -16,6 +18,8 @@ interface VideoGenerationOptions {
   onVideoError?: (video: GeneratedVideo, index: number, error: unknown) => void | Promise<void>;
   continueOnError?: boolean;
   platformMode?: 'demo' | 'local';
+  plan?: ScenePlan;
+  capability?: SeedanceCapabilityManifest;
 }
 
 const DEFAULT_TOTAL_DEADLINE_MS = 140_000;
@@ -112,16 +116,40 @@ export async function generateVideos(
     const selection = resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) });
     return buildDemoResult(selection, product, { platformMode: options?.platformMode || 'demo' }).videos;
   }
-  const totalDeadlineMs = Math.min(
-    Math.max(options?.totalDeadlineMs || DEFAULT_TOTAL_DEADLINE_MS, 1_000),
-    DEFAULT_TOTAL_DEADLINE_MS,
-  );
-  const orchestrationStartedAt = Date.now();
   const videos: GeneratedVideo[] = [];
   const appendVideo = async (video: GeneratedVideo, index = videos.length) => {
     videos.push(video);
     await options?.onVideo?.(video, index);
   };
+  if (failClosed && (!options?.plan || !options.capability)) throw new Error('provider_capability_unverified');
+  const plannedScenes = options?.plan?.scenes;
+  if (plannedScenes && options.capability) {
+    const plannedVideos: GeneratedVideo[] = [];
+    for (let index = 0; index < plannedScenes.length; index += 1) {
+      const planned = plannedScenes[index];
+      const keyframe = keyframes.find((item) => item.id === planned.sourceKeyframeId);
+      if (!keyframe) throw new Error('selection_unavailable');
+      const startedAt = Date.now();
+      try {
+        const prompt = scenePrompt(keyframe, product, script, index, plannedScenes.length, keyframes);
+        const created = await createSeedanceTask({ sceneId: planned.sceneId, sourceKeyframeId: planned.sourceKeyframeId, requestedDurationSeconds: planned.requestedDurationSeconds, prompt, imageUrl: keyframe.imageUrl }, options.capability);
+        const generated = await pollSeedanceTask(created.taskId, options.capability);
+        const video: GeneratedVideo = { id: planned.sceneId, videoUrl: generated.videoUrl, posterUrl: keyframe.imageUrl, title: `${product.name} | ${keyframe.label}`, platform: product.platform, caption: script.caption, hashtags: script.hashtags, createdAt: new Date().toISOString(), source: 'byteplus', status: 'success', taskId: generated.taskId, requestId: generated.requestId || created.requestId, elapsedMs: generated.elapsedMs };
+        plannedVideos.push(video); await appendVideo(video, index);
+      } catch (error) {
+        const metadata = errorMetadata(error);
+        const failed: GeneratedVideo = { id: planned.sceneId, videoUrl: '', posterUrl: '', title: `${product.name} | ${keyframe.label}`, platform: product.platform, caption: script.caption, hashtags: script.hashtags, createdAt: new Date().toISOString(), source: 'byteplus', status: 'error', error: publicError(error), ...(metadata.requestId ? { requestId: metadata.requestId } : {}), ...(metadata.taskId ? { taskId: metadata.taskId } : {}), elapsedMs: metadata.elapsedMs || Date.now() - startedAt };
+        await options?.onVideoError?.(failed, index, error); plannedVideos.push(failed); await appendVideo(failed, index);
+        if (!options.continueOnError) throw error;
+      }
+    }
+    return videos;
+  }
+  const totalDeadlineMs = Math.min(
+    Math.max(options?.totalDeadlineMs || DEFAULT_TOTAL_DEADLINE_MS, 1_000),
+    DEFAULT_TOTAL_DEADLINE_MS,
+  );
+  const orchestrationStartedAt = Date.now();
   for (let index = 0; index < keyframes.length; index++) {
     const keyframe = keyframes[index];
     const startedAt = Date.now();

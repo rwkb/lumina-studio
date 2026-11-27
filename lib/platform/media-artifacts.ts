@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import type { PlatformAdapter, CreateArtifactInput } from './adapters';
@@ -9,6 +10,19 @@ export const MAX_SOURCE_IMAGE_BYTES = 10 * 1024 * 1024;
 export interface TrustedMedia {
   bytes: Uint8Array;
   contentType: string;
+  attestation?: ImageAttestation;
+}
+export interface ImageAttestation { observedContentType: 'image/jpeg' | 'image/png' | 'image/webp'; observedByteSize: number; sha256: string; }
+export class MediaArtifactError extends Error { readonly code: 'invalid_url' | 'unsafe_host' | 'unsupported_type' | 'too_large' | 'download_failed' | 'ownership_failed'; constructor(code: MediaArtifactError['code'], message: string) { super(message); this.name = 'MediaArtifactError'; this.code = code; } }
+
+export function attestImageBytes(bytes: Uint8Array, declaredContentType?: string): ImageAttestation {
+  const type = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? 'image/jpeg'
+    : bytes.length >= 8 && bytes.slice(0, 8).every((value, index) => value === [137, 80, 78, 71, 13, 10, 26, 10][index]) ? 'image/png'
+      : bytes.length >= 12 && new TextDecoder().decode(bytes.slice(0, 4)) === 'RIFF' && new TextDecoder().decode(bytes.slice(8, 12)) === 'WEBP' ? 'image/webp' : undefined;
+  if (!type) throw new MediaArtifactError('unsupported_type', 'Image bytes are not a supported PNG, JPEG, or WEBP.');
+  if (declaredContentType && declaredContentType.split(';')[0].toLowerCase() !== type) throw new MediaArtifactError('unsupported_type', 'Declared and observed image types do not match.');
+  if (bytes.byteLength < 1 || bytes.byteLength > MAX_SOURCE_IMAGE_BYTES) throw new MediaArtifactError('too_large', 'Image exceeds the 10 MB limit.');
+  return { observedContentType: type, observedByteSize: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex') };
 }
 
 function unsafeIp(address: string): boolean {
@@ -67,8 +81,9 @@ export async function fetchTrustedImage(
     throw new Error('Image exceeded the artifact limit');
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength < 1 || bytes.byteLength > maxBytes) throw new Error('Image exceeded the artifact limit');
-  return { bytes, contentType };
+  if (bytes.byteLength < 1 || bytes.byteLength > maxBytes) throw new MediaArtifactError('too_large', 'Image exceeded the artifact limit');
+  const attestation = attestImageBytes(bytes, contentType);
+  return { bytes, contentType: attestation.observedContentType, attestation };
 }
 
 export async function uploadArtifactBytes(
@@ -81,6 +96,7 @@ export async function uploadArtifactBytes(
     ...input,
     contentType: media.contentType,
     byteSize: media.bytes.byteLength,
+    metadata: media.attestation ? { observedContentType: media.attestation.observedContentType, observedByteSize: media.attestation.observedByteSize, sha256: media.attestation.sha256 } : undefined,
   });
   if (!upload.uploadUrl) throw new Error('Artifact upload is unavailable');
   let response: Response;

@@ -68,6 +68,7 @@ function localArtifact(input: CreateArtifactInput, source: 'local' | 'demo'): Ar
     status: isVideo ? 'ready' : 'pending',
     deliveryPolicy: isVideo ? 'local-fallback' : 'local-compatibility',
     createdAt: now(),
+    metadata: input.metadata,
   };
   artifacts.set(artifactId, record);
   return record;

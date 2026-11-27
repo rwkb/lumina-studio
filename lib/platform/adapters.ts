@@ -17,6 +17,7 @@ export interface CreateArtifactInput {
   contentType: string;
   byteSize?: number;
   filename?: string;
+  metadata?: Record<string, string | number | boolean>;
 }
 
 export interface CreateJobInput {
@@ -36,6 +37,7 @@ export interface CompleteArtifactInput {
   artifactId: string;
   requestId: string;
   outcome: 'ready' | 'failed';
+  attestation?: { observedContentType: string; observedByteSize: number; sha256: string };
 }
 
 export interface PlatformAdapter {

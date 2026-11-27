@@ -11,6 +11,9 @@ import { promisify } from 'node:util';
 import { FALLBACK_VIDEO_URL } from '../fallback-data';
 import { isCurrentArtifactUrl } from '../media-url';
 import type { GeneratedVideo, GenerationSource, GenerationStatus } from '../types';
+import type { AssemblyPlan } from '@/lib/video/assembly-plan';
+import { buildXfadeFilter, isWithinDurationTolerance, durationTolerance } from '@/lib/video/assembly-plan';
+
 
 const execFileAsync = promisify(execFile);
 const MAX_BYTES = 262_144_000;
@@ -24,6 +27,8 @@ export interface AssemblyResult {
   elapsedMs: number;
   tts: { status: 'unavailable'; error: string };
   outputBytes?: Uint8Array;
+  actualDurationSeconds?: number;
+  toleranceSeconds?: number;
 }
 
 function ttsNotice() {
@@ -77,6 +82,12 @@ async function probeMp4(file: string, deadlineAt: number): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+async function probeDuration(file: string, deadlineAt: number): Promise<number | undefined> {
+  const ffprobe = process.env.FFPROBE_PATH;
+  if (!ffprobe || deadlineAt - Date.now() < 500) return undefined;
+  try { const { stdout } = await execFileAsync(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', file], { timeout: Math.min(deadlineAt - Date.now(), 10_000), windowsHide: true }); const value = Number(String(stdout).trim()); return Number.isFinite(value) ? value : undefined; } catch { return undefined; }
 }
 
 async function resolveInput(url: string, deadlineAt: number, temps: string[], mediaHostAllowlist: string[] = []): Promise<{ clientUrl: string; input: string } | null> {
@@ -138,7 +149,7 @@ async function cleanupLocal(directory: string): Promise<void> {
 
 export async function assembleVideos(
   videos: GeneratedVideo[],
-  options?: { requestId?: string; deadlineMs?: number; publishable?: boolean; mediaHostAllowlist?: string[] },
+  options?: { requestId?: string; deadlineMs?: number; publishable?: boolean; mediaHostAllowlist?: string[]; assemblyPlan?: AssemblyPlan; frameRate?: number },
 ): Promise<AssemblyResult> {
   const startedAt = Date.now();
   const deadlineAt = startedAt + Math.max(1_000, options?.deadlineMs || 30_000);
@@ -166,19 +177,25 @@ export async function assembleVideos(
     if (!trustedClip) return finish(null, 'No trusted playable clip was available for assembly.');
     const ffmpeg = process.env.FFMPEG_PATH;
     if (!ffmpeg || resolved.length < 2) {
-      return finish(trustedClip, resolved.length < 2 ? 'Assembly skipped because one trusted clip is already available.' : 'FFmpeg assembly is not configured; using the first trusted clip.');
+      return options?.publishable
+        ? finish(null, resolved.length < 2 ? 'Assembly requires every stored-plan scene.' : 'FFmpeg assembly is unavailable.')
+        : finish(trustedClip, resolved.length < 2 ? 'Assembly skipped because one trusted clip is already available.' : 'FFmpeg assembly is not configured; using the first trusted clip.');
     }
-    if (resolved.length !== videos.length) return finish(trustedClip, 'Assembly skipped because one or more clips failed the media trust checks.');
+    if (resolved.length !== videos.length) return finish(options?.publishable ? null : trustedClip, 'Assembly skipped because one or more clips failed the media trust checks.');
 
     const work = await mkdtemp(path.join(os.tmpdir(), 'seedreel-asm-'));
     temps.push(work);
     const output = path.join(work, 'out.mp4');
-    const filter = `${resolved.map((_, index) => `[${index}:v:0]`).join('')}concat=n=${resolved.length}:v=1:a=0[v]`;
-    await execFileAsync(ffmpeg, ['-y', ...resolved.flatMap((item) => ['-i', item.input]), '-filter_complex', filter, '-map', '[v]', '-movflags', '+faststart', output], {
+    const filter = options?.assemblyPlan
+      ? buildXfadeFilter(options.assemblyPlan)
+      : `${resolved.map((_, index) => `[${index}:v:0]`).join('')}concat=n=${resolved.length}:v=1:a=0[v]`;
+    await execFileAsync(ffmpeg, ['-y', ...resolved.flatMap((item) => ['-i', item.input]), '-filter_complex', filter, '-map', options?.assemblyPlan ? '[vout]' : '[v]', '-movflags', '+faststart', output], {
       timeout: Math.max(1_000, deadlineAt - Date.now()),
       windowsHide: true,
     });
-    if (!(await probeMp4(output, deadlineAt))) return finish(trustedClip, 'Assembled media failed MP4 validation; using the first trusted clip.');
+    if (!(await probeMp4(output, deadlineAt))) return finish(options?.publishable ? null : trustedClip, 'Assembled media failed MP4 validation.');
+    const actualDurationSeconds = await probeDuration(output, deadlineAt);
+    if (options?.assemblyPlan && (actualDurationSeconds === undefined || !isWithinDurationTolerance(actualDurationSeconds, options.assemblyPlan.targetDurationSeconds, options.frameRate || 30))) return finish(options?.publishable ? null : trustedClip, 'Assembled media is outside the stored-plan duration tolerance.');
     const outputBytes = await readFile(output);
     if (options?.publishable) {
       return {
@@ -214,7 +231,7 @@ export async function assembleVideos(
       tts,
     };
   } catch {
-    return finish(trusted, 'FFmpeg assembly failed; using the first trusted clip.');
+    return finish(options?.publishable ? null : trusted, 'FFmpeg assembly failed; no final artifact was published.');
   } finally {
     await Promise.all(temps.map((file) => rm(file, { recursive: true, force: true }).catch(() => undefined)));
   }
