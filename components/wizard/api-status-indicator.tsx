@@ -114,21 +114,11 @@ export function APIStatusBar({
       )}
       {telemetry && (
         <span className="text-xs text-ink-400">
-          {[
-            statusSource(telemetry, 'script'),
-            statusSource(telemetry, 'keyframes'),
-            statusSource(telemetry, 'video'),
-          ].filter(Boolean).length > 0
-            ? [
-                statusSource(telemetry, 'script'),
-                statusSource(telemetry, 'keyframes'),
-                statusSource(telemetry, 'video'),
-              ]
-                .filter(Boolean)
-                .every((source) => source === 'fallback')
-              ? 'Local fallback output'
-              : 'Stage telemetry active'
-            : 'No stage results yet'}
+          {(() => {
+            const modes = [telemetry?.script?.platformMode, telemetry?.keyframes?.platformMode, telemetry?.video?.platformMode].filter(Boolean);
+            const sources = [statusSource(telemetry, 'script'), statusSource(telemetry, 'keyframes'), statusSource(telemetry, 'video')].filter(Boolean);
+            return modes.length > 0 ? `Mode: ${Array.from(new Set(modes)).join(', ')} · Source: ${Array.from(new Set(sources)).join(', ')}` : 'No stage results yet';
+          })()}
         </span>
       )}
     </div>

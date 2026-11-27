@@ -12,7 +12,28 @@ export type GenerationSource = 'byteplus' | 'fallback';
 export type GenerationStatus = 'success' | 'partial' | 'fallback' | 'error';
 
 export interface ArtifactReference { artifactId: string; kind?: 'source-image' | 'keyframe' | 'video' | 'poster' | 'manifest'; url?: string; }
-export interface GenerationMetadata { source: GenerationSource; status: GenerationStatus; error?: string; requestId?: string; providerRequestId?: string; taskId?: string; elapsedMs?: number; projectId?: string; jobId?: string; sourceArtifactId?: string; artifactId?: string; artifacts?: ArtifactReference[]; tts?: { status: 'unavailable' | 'configured'; error?: string }; }
+export interface GenerationMetadata {
+  source: GenerationSource;
+  status: GenerationStatus;
+  platformMode?: 'demo' | 'local' | 'byteplus';
+  fulfillment?: 'fulfilled' | 'partial' | 'preview-only' | 'unavailable';
+  error?: string;
+  requestId?: string;
+  providerRequestId?: string;
+  taskId?: string;
+  elapsedMs?: number;
+  projectId?: string;
+  jobId?: string;
+  sourceArtifactId?: string;
+  artifactId?: string;
+  artifacts?: ArtifactReference[];
+  selected?: Record<string, string | number | boolean>;
+  resolved?: string;
+  actualDurationSeconds?: number;
+  degradationCode?: string;
+  unsupportedDimensions?: readonly string[];
+  tts?: { status: 'unavailable' | 'configured'; error?: string };
+}
 export interface StageTelemetry extends GenerationMetadata { startedAt?: string; }
 export type WizardTelemetry = Partial<Record<'script' | 'keyframes' | 'video' | 'assembly', StageTelemetry>>;
 

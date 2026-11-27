@@ -3,6 +3,8 @@
 import { BytePlusClientError, generateVideoFromImage } from '@/lib/api/byteplus-client';
 import type { GeneratedVideo, Keyframe, ProductDraft, VideoScript } from '../types';
 import { FALLBACK_VIDEO_URL } from '../fallback-data';
+import { resolveSelection } from '@/lib/selection/contract';
+import { buildDemoResult } from '@/lib/selection/demo';
 
 interface VideoGenerationOptions {
   demoMode?: boolean;
@@ -13,6 +15,7 @@ interface VideoGenerationOptions {
   onVideo?: (video: GeneratedVideo, index: number) => void | Promise<void>;
   onVideoError?: (video: GeneratedVideo, index: number, error: unknown) => void | Promise<void>;
   continueOnError?: boolean;
+  platformMode?: 'demo' | 'local';
 }
 
 const DEFAULT_TOTAL_DEADLINE_MS = 140_000;
@@ -75,7 +78,7 @@ function fallbackVideo(
   index = 0,
 ): GeneratedVideo {
   return {
-    id: `video-${Date.now()}-${index}`,
+    id: `fallback-video-${keyframe.id}-${index}`,
     videoUrl: FALLBACK_VIDEO_URL,
     posterUrl: keyframe.imageUrl,
     title: `${product.name} | ${keyframe.label}`,
@@ -103,13 +106,17 @@ export async function generateVideos(
 
   const duration = options?.duration || durationInSeconds(product.duration);
   const resolution = options?.resolution || '9:16_720p';
+  const failClosed = options?.failClosed === true;
+  const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || (!failClosed && !process.env.ARK_API_KEY);
+  if (demoMode) {
+    const selection = resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) });
+    return buildDemoResult(selection, product, { platformMode: options?.platformMode || 'demo' }).videos;
+  }
   const totalDeadlineMs = Math.min(
     Math.max(options?.totalDeadlineMs || DEFAULT_TOTAL_DEADLINE_MS, 1_000),
     DEFAULT_TOTAL_DEADLINE_MS,
   );
   const orchestrationStartedAt = Date.now();
-  const failClosed = options?.failClosed === true;
-  const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || (!failClosed && !process.env.ARK_API_KEY);
   const videos: GeneratedVideo[] = [];
   const appendVideo = async (video: GeneratedVideo, index = videos.length) => {
     videos.push(video);
@@ -232,9 +239,8 @@ export async function regenerateVideo(
   const duration = options?.duration || durationInSeconds(product.duration);
   const resolution = options?.resolution || '9:16_720p';
   if (demoMode) {
-    return fallbackVideo(keyframe, product, script, 'Demo/fallback mode enabled', {
-      elapsedMs: Date.now() - startedAt,
-    });
+    const selection = resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) });
+    return buildDemoResult(selection, product, { platformMode: 'demo', variant }).videos[0];
   }
 
   try {

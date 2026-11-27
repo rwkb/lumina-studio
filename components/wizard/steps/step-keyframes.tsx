@@ -6,7 +6,9 @@ import { Check, RefreshCw } from 'lucide-react';
 import { useWizardStore, MIN_SELECTED_KEYFRAMES } from '@/lib/wizard/store';
 import type { Keyframe, WizardStep } from '@/lib/wizard/types';
 import { toAPIStatus, type APIStatus } from '@/components/wizard/api-status-indicator';
-import { buildMockKeyframes, pickAlternateKeyframeImage } from '@/lib/wizard/mock-data';
+import { pickAlternateKeyframeImage } from '@/lib/wizard/mock-data';
+import { buildDemoKeyframes } from '@/lib/selection/demo';
+import { resolveSelection } from '@/lib/selection/contract';
 import { FALLBACK_KEYFRAMES } from '@/lib/wizard/fallback-data';
 import { StepHeading } from '../step-heading';
 import { WizardActions } from '../wizard-actions';
@@ -221,7 +223,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
               error: message,
               startedAt: new Date().toISOString(),
             });
-            setKeyframes(buildMockKeyframes(product.imageUrl));
+            setKeyframes(buildDemoKeyframes(resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) }), product));
           }
         } finally {
           if (!cancelled) setIsLoading(false);

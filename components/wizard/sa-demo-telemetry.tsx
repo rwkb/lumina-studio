@@ -46,7 +46,10 @@ function StageDetails({ stage }: { stage?: StageTelemetry }) {
           <Icon className="h-3 w-3" />
           {stage.source === 'fallback' ? 'Fallback' : 'BytePlus'}
         </span>
-        <span className="capitalize text-ink-500">{stage.status}</span>
+        <span className="rounded-full bg-sky-100 px-2 py-0.5 font-medium text-sky-800">
+          Mode: {stage.platformMode || 'unknown'} · Source: {stage.source}
+        </span>
+        {stage.fulfillment && <span className="text-ink-500">{stage.fulfillment}</span>}
         {stage.elapsedMs !== undefined && (
           <span className="inline-flex items-center gap-1 text-ink-500">
             <Clock3 className="h-3 w-3" />

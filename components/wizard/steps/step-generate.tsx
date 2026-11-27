@@ -6,8 +6,9 @@ import { Download, RefreshCw, Play, Copy, Check } from 'lucide-react';
 import { useWizardStore } from '@/lib/wizard/store';
 import type { GeneratedVideo, WizardStep } from '@/lib/wizard/types';
 import { toAPIStatus, type APIStatus } from '@/components/wizard/api-status-indicator';
-import { buildMockVideos } from '@/lib/wizard/mock-data';
 import { FALLBACK_VIDEO_URL } from '@/lib/wizard/fallback-data';
+import { buildDemoResult } from '@/lib/selection/demo';
+import { resolveSelection } from '@/lib/selection/contract';
 import { StepHeading } from '../step-heading';
 import { WizardActions } from '../wizard-actions';
 import { Button } from '@/components/ui/button';
@@ -67,7 +68,7 @@ function VideoPlayerCard({ video, index, allowFallback }: VideoPlayerCardProps) 
         <p className="mt-1 text-xs text-ink-500">{video.platform}</p>
         <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-medium uppercase tracking-wide">
           <span className="rounded-full bg-amber-100 px-2 py-1 text-amber-800">
-            {video.source === 'byteplus' ? 'BytePlus' : 'Local fallback'}
+            {video.platformMode === 'demo' ? 'Demo preview' : video.platformMode === 'local' ? 'Local preview' : video.source === 'byteplus' ? 'BytePlus' : 'Fallback preview'}
           </span>
           <span className="rounded-full bg-ink-100 px-2 py-1 text-ink-500">
             {video.status || 'fallback'}
@@ -386,19 +387,20 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
         });
         onStatusChange?.('fallback');
       } else {
-        const fallbackVideos = buildMockVideos(selectedKeyframes, product, script!);
-        setGeneratedVideos(fallbackVideos);
+        const selection = resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) });
+        const preview = buildDemoResult(selection, product, { platformMode: demoMode ? 'demo' : 'local' });
+        setGeneratedVideos(preview.videos);
         setGenerationError(null);
         setStageTelemetry('video', {
-          source: 'fallback',
+          ...preview.metadata,
           status: 'fallback',
           error: message,
           startedAt,
         });
         setStageTelemetry('assembly', {
-          source: 'fallback',
+          ...preview.metadata,
           status: 'fallback',
-          error: 'Assembly used the local playable fallback clip.',
+          error: 'Only the fixed generic preview is available; selected media fulfillment is unavailable.',
           startedAt,
         });
         onStatusChange?.('fallback');
@@ -491,6 +493,11 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
               </div>
             )}
 
+            {generatedVideos.some((video) => video.fulfillment === 'preview-only') && (
+              <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800" role="status">
+                Generic preview only: this {product.duration} preview does not claim the selected platform, style, language, ratio, resolution, duration, or audio fulfillment.
+              </div>
+            )}
             {/* Video Grid */}
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
               {generatedVideos.map((video, index) => (

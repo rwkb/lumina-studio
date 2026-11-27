@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
         return { ...keyframe, artifactId: published.artifact.artifactId, imageUrl: published.delivery.downloadUrl };
       }));
     }
-    const elapsedMs = Date.now() - startedAt; const metadata = { source: result.source, platformMode: config.mode, status: result.status, error: result.error, requestId: result.requestId || requestId, elapsedMs };
+    const elapsedMs = Date.now() - startedAt; const metadata = { source: result.source, platformMode: config.mode, status: result.status, ...(result.source === 'fallback' ? { fulfillment: 'preview-only' as const, resolved: 'generic-preview-v1', degradationCode: 'demo_asset_not_selection_aligned' } : {}), error: result.error, requestId: result.requestId || requestId, elapsedMs };
     return NextResponse.json({ success: result.source === 'byteplus', keyframes: responseKeyframes, keyframe: regenerateIndex !== undefined ? responseKeyframes[0] : undefined, regenerateIndex: regenerateIndex !== undefined ? regenerateIndex : undefined, source: result.source, platformMode: config.mode, status: result.status, error: result.error, requestId, elapsedMs, usedFallback: result.fallbackCount > 0, fallbackCount: result.fallbackCount, successCount: result.successCount, errorDetails: result.errorDetails, metadata });
   } catch {
     return publicErrorResponse(requestId, startedAt, configured ? 'generation_failed' : 'fallback_unavailable', configured ? 'Configured keyframe generation failed.' : 'Failed to generate keyframes.', configured ? 503 : 500, configured ? 'byteplus' : 'local');

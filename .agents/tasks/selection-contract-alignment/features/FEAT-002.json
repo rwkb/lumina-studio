@@ -1,0 +1,27 @@
+{
+  "id": "FEAT-002",
+  "type": "feat",
+  "description": "Route the canonical selection through structured prompts, language validation, and an honest deterministic demo/local preview contract. This feature depends on FEAT-001 and must not turn fixed preview media into a claim of selected output fulfillment.",
+  "status": "completed",
+  "steps": [
+    "Create lib/selection/language.ts, demo-copy.ts, and prompts.ts. Implement NFC/control cleanup, English and gated Chinese locale checks, voiceoverMaxTokens 35/75/150 with the specified counting methods, caption/hashtag budgets, exact profile/Custom cue windows, and bounded JSON-delimited prompt builders for script, keyframe, and planned scene contexts.",
+    "While SEEDREEL_CHINESE_NORMALIZATION_V1=false and DEC-005 is unresolved, reject configured Traditional/Simplified Chinese with HTTP 422 decision_required before LLM, keyframe, video, worker, or billable access. Keep authored deterministic Chinese demo fixtures text-only; only add OpenCC conversion and pinned Intl.Segmenter fixtures if a reviewed DEC-005 approval exists, using the exact approved rules rather than a heuristic.",
+    "Create lib/selection/demo.ts and replace fallback/recovery use in script, keyframe, video generation, mock-data, and wizard result paths with one deterministic buildDemoScript/build-demo result. Hash normalized non-sensitive inputs for IDs, use generic-preview-v1 and the existing probed approximately 5.568-second MP4 once, preserve fixed keyframes, report selected/resolved metadata, preview-only fulfillment, media degradation codes, TTS unavailable, and specific *-text unsupported codes without English substitution.",
+    "Update step-generate.tsx, step-result.tsx, sa-demo-telemetry.tsx, api-status-indicator.tsx, and related route responses so platformMode and generation source remain distinct, preview/fallback disclosures are visible, configured failures never substitute local/demo media, and browser polling continues to use the application job endpoint.",
+    "Add language, prompt, deterministic demo, no-network integration, and browser honesty tests covering all six platforms × 15/30/60 × three languages, all five styles, every Custom CTA fixture, TTS-unavailable metadata, deterministic equality after timestamps/request IDs, and no provider/artifact/worker calls."
+  ],
+  "acceptance_criteria": [
+    "All prompt fields come from the selected platform/style/language/profile and remain bounded; untrusted product text is delimited and prompts never claim generated overlays or audio.",
+    "Configured unresolved Chinese is a 422 decision_required zero-call path; authored demo Chinese remains available and is validated without heuristic English fallback.",
+    "Equivalent demo inputs produce stable text, IDs, media path, and preview metadata; fixed media is explicitly generic-preview-v1/preview-only with actual duration and unsupported media dimensions.",
+    "Local fallback may expose the honest preview only with explicit local/fallback metadata; configured BytePlus never receives fallback media or raw provider URLs."
+  ],
+  "verification": [
+    "Run npm run test:unit and confirm language-contract, style-prompts, prompt-bounds, and demo-contract matrix tests pass.",
+    "Run npm run test:integration and confirm demo-no-network and route language-gate tests observe zero adapter/provider calls.",
+    "Run npm run test:demo-no-network and confirm the complete five-step demo path succeeds with all network/provider adapters throwing.",
+    "Run npm run test:browser and confirm demo-honesty and result/telemetry disclosures never claim fixed media fulfills selected duration/platform/style/language/audio."
+  ],
+  "blocked_reason": null,
+  "findings": "Implemented lib/selection/language.ts, demo-copy.ts, prompts.ts, and demo.ts with NFC/control cleanup, English and gated Chinese validation, 35/75/150 voiceover budgets, profile and Custom cue windows, bounded structured JSON-delimited prompts, authored Chinese demo copy, deterministic generic-preview-v1 output, stable preview IDs, fixed keyframes, 5.568-second preview metadata, preview-only fulfillment, unsupported-dimension/degradation disclosures, and TTS-unavailable metadata. Script, keyframe, video, mock, recovery, result, telemetry, and status paths now use explicit platform mode/source disclosures; configured Chinese remains a 422 decision_required zero-call path and configured mode never substitutes preview media. Added language/prompt/demo/no-network/browser honesty tests covering the required matrix. Exact FEAT-002 verification results: npm run test:unit passed (9 files, 18 tests); npm run test:integration passed (4 files, 6 tests); npm run test:demo-no-network passed (1 file, 1 test); npm run test:browser passed (3 files, 3 tests). Baseline npm run verify:phase2-assets passed; baseline npm run typecheck, npm run lint (five existing no-img-element warnings), and npm run build passed. Baseline npm run verify:byteplus-migration remains a pre-existing FEAT-001 failure at scripts/verify-byteplus-migration.js:78 because the current generate-video route does not contain the prior boundedSourceArtifactId assertion; it was not changed in FEAT-002. No provider, artifact, worker, billable, deployment, or credentialed calls were made. Open decisions remain unresolved and configured generation remains fail-closed."
+}

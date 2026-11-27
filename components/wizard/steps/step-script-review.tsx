@@ -6,7 +6,8 @@ import { ChevronDown, ChevronUp, RefreshCw, Sparkles } from 'lucide-react';
 import { toAPIStatus, type APIStatus } from '@/components/wizard/api-status-indicator';
 import { useWizardStore } from '@/lib/wizard/store';
 import type { VideoScript, WizardStep } from '@/lib/wizard/types';
-import { buildMockScript } from '@/lib/wizard/mock-data';
+import { buildDemoScript } from '@/lib/selection/demo';
+import { resolveSelection } from '@/lib/selection/contract';
 import { StepHeading } from '../step-heading';
 import { WizardActions } from '../wizard-actions';
 import { Label } from '@/components/ui/label';
@@ -171,6 +172,7 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
           setScriptError(null);
           setScript(data.script);
           const stage = {
+            ...(data.metadata || data.script || {}),
             source: data.source || data.script?.source || 'fallback',
             status: data.status || data.script?.status || 'fallback',
             requestId: data.requestId || data.script?.requestId,
@@ -194,7 +196,7 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
             });
             onStatusChange?.('fallback');
           } else {
-            const fallbackScript = buildMockScript(product, regenerateVariant);
+            const fallbackScript = buildDemoScript(resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) }), product, regenerateVariant);
             setScript(fallbackScript);
             setStageTelemetry('script', {
               source: 'fallback',
@@ -271,7 +273,7 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
         });
         onStatusChange?.('fallback');
       } else {
-        const fallbackScript = buildMockScript(product, nextVariant);
+        const fallbackScript = buildDemoScript(resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) }), product, nextVariant);
         setScript(fallbackScript);
         setStageTelemetry('script', {
           source: 'fallback',
@@ -315,7 +317,10 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
           <span className="rounded-full bg-amber-100 px-2.5 py-1 font-medium text-amber-800">
             {script.source === 'byteplus' ? 'BytePlus output' : 'Local fallback output'}
           </span>
-          <span className="capitalize">Status: {script.status || 'fallback'}</span>
+          <span className="rounded-full bg-sky-100 px-2.5 py-1 font-medium text-sky-800">
+            {script.platformMode === 'demo' ? 'Demo mode' : script.platformMode === 'local' ? 'Local mode' : 'Mode disclosed in telemetry'}
+          </span>
+          {script.fulfillment && <span className="text-amber-700">Fulfillment: {script.fulfillment}</span>}
           {script.elapsedMs !== undefined && <span>• {script.elapsedMs}ms</span>}
           {script.requestId && <span className="break-all">• Request: {script.requestId}</span>}
           {script.error && <span className="text-amber-700">• {script.error}</span>}

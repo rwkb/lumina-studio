@@ -2,7 +2,10 @@
 
 import { BytePlusClientError, generateTextWithMetadata } from '@/lib/api/byteplus-client';
 import type { ProductDraft, VideoScript } from '../types';
-import { buildMockScript } from '../mock-data';
+import { resolveSelection } from '@/lib/selection/contract';
+import { buildDemoScript } from '@/lib/selection/demo';
+import { buildScriptPrompt } from '@/lib/selection/prompts';
+import { validateSelectionLanguage } from '@/lib/selection/language';
 
 export const SYSTEM_PROMPT = `You are an expert video script writer for fashion and beauty brands.
 Generate engaging, platform-optimized short-form video scripts that drive conversions.
@@ -31,10 +34,6 @@ function cleanText(
 
   if (section !== 'voiceover') {
     cleaned = cleaned.replace(/[\u{1F300}-\u{1F9FF}]/gu, '').trim();
-  }
-
-  if (language === 'English') {
-    cleaned = cleaned.replace(/[\u4e00-\u9fff]/g, '').replace(/\s+/g, ' ').trim();
   }
 
   if (section === 'hook' || section === 'cta') {
@@ -84,7 +83,7 @@ function fallbackScript(
   error?: string,
   metadata?: { requestId?: string; elapsedMs?: number },
 ): VideoScript {
-  const fallback = buildMockScript(product, variant);
+  const fallback = buildDemoScript(resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) }), product, variant);
   return {
     ...fallback,
     ...(error ? { error } : {}),
@@ -117,17 +116,8 @@ function publicError(error: unknown): string {
 }
 
 function buildPrompt(product: ProductDraft, variant: number): string {
-  return `Create one JSON video script using this complete product context:
-Product name: ${product.name}
-Product description: ${product.description}
-Platform: ${product.platform}
-Visual style: ${product.style}
-Duration: ${product.duration}
-Language: ${product.language}
-Brand notes: ${product.brandNotes || 'None provided'}
-Creative variant: ${variant + 1}
-
-The JSON fields must be hook, body, cta, voiceover, seedancePrompt, caption, and hashtags.`;
+  const selection = resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) });
+  return buildScriptPrompt({ selection, product, variant });
 }
 
 /** Generate a video script, bypassing the provider when demo mode is active. */
@@ -157,9 +147,12 @@ export async function generateScript(
       caption: parsed.caption.trim(),
       hashtags: parsed.hashtags.trim(),
     };
-    if (!isValidScript(cleaned)) {
-      if (failClosed) throw new Error('Provider script content was empty after cleanup');
-      return fallbackScript(product, variant, 'Provider script content was empty after cleanup', generated);
+    const selection = resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) });
+    const languageCheck = validateSelectionLanguage(selection, cleaned);
+    if (!languageCheck.valid) {
+      const message = languageCheck.issues[0]?.code || 'script-text-unsupported';
+      if (failClosed) throw new Error(message);
+      return fallbackScript(product, variant, message, generated);
     }
 
     return {

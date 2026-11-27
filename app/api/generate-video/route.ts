@@ -1,7 +1,6 @@
 /** Compatibility facade for local preview generation and asynchronous BytePlus jobs. */
 import { NextRequest, NextResponse } from 'next/server';
-import { assembleVideos } from '@/lib/wizard/api/assembly';
-import { generateVideos } from '@/lib/wizard/api/video-generation';
+import { FALLBACK_VIDEO_URL } from '@/lib/wizard/fallback-data';
 import { getPlatformAdapter } from '@/lib/platform';
 import { isAdapterError } from '@/lib/platform/adapters';
 import { getPlatformConfig, isConfiguredBytePlus } from '@/lib/platform/config';
@@ -9,6 +8,7 @@ import { publicErrorResponse, readBoundedJson } from '@/lib/platform/http';
 import { stageUrl } from '@/lib/platform/adapters';
 import { resolveSelection } from '@/lib/selection/contract';
 import { selectionGate } from '@/lib/selection/gates';
+import { buildDemoResult } from '@/lib/selection/demo';
 import { hasConflictingVideoOverride, selectionFields, videoRequestSchema } from '@/lib/selection/request-schemas';
 import type { Keyframe, ProductDraft, VideoScript } from '@/lib/wizard/types';
 export const maxDuration = 180;
@@ -40,12 +40,9 @@ export async function POST(request: NextRequest) {
       if (job.status === 'queued' && job.job.result === undefined) await adapter.dispatchJob({ jobId: job.jobId, payload: { keyframes: keyframes.map((keyframe) => ({ ...keyframe, imageUrl: '' })), product: { ...product, imageUrl: null }, script, sourceArtifactId } });
       return NextResponse.json({ ...job, success: false, source: 'byteplus', platformMode: config.mode, status: job.status, error: job.error || job.job.error?.message, statusUrl: stageUrl(request.url, job.jobId), videos: job.job.result?.videos || [], requestId, elapsedMs: Date.now() - startedAt, metadata: { source: 'byteplus', platformMode: config.mode, asynchronous: true, contractVersion: 'selection-v1' } }, { status: 202 });
     }
-    // Demo and local fallback remain explicit and make no provider request in preview mode.
-    const videos = await generateVideos(keyframes as Keyframe[], product as ProductDraft, script as VideoScript, { demoMode: config.mode === 'demo' || !process.env.ARK_API_KEY });
-    const assembly = await assembleVideos(videos, { requestId, deadlineMs: 30_000 });
-    const source = videos.some((video) => video.source === 'byteplus') ? 'byteplus' : 'fallback';
-    const status = videos.every((video) => video.status === 'success') ? 'success' : videos.some((video) => video.status === 'success') ? 'partial' : 'fallback';
-    return NextResponse.json({ success: false, videos, source, platformMode: config.mode, status, error: assembly.error, requestId, elapsedMs: Date.now() - startedAt, assembly, metadata: { source, platformMode: config.mode, status, requestId, elapsedMs: Date.now() - startedAt, fulfillment: 'preview-only', contractVersion: 'selection-v1' } });
+    // Demo and local preview remain explicit and make no provider, worker, or artifact request.
+    const demo = buildDemoResult(selection, product as ProductDraft, { platformMode: config.mode === 'demo' ? 'demo' : 'local' });
+    return NextResponse.json({ success: false, videos: demo.videos, source: demo.source, platformMode: config.mode, status: demo.status, error: 'Preview-only generic media; selected output fulfillment is unavailable.', requestId, elapsedMs: Date.now() - startedAt, assembly: { videoUrl: FALLBACK_VIDEO_URL, source: demo.source, status: demo.status, tts: demo.metadata.tts }, metadata: { ...demo.metadata, requestId, elapsedMs: Date.now() - startedAt } });
   } catch (error) {
     if (isAdapterError(error)) return publicErrorResponse(requestId, startedAt, 'generation_failed', error.publicMessage, error.statusCode, responseMode);
     return publicErrorResponse(requestId, startedAt, responseMode === 'byteplus' ? 'generation_failed' : 'fallback_unavailable', responseMode === 'byteplus' ? 'Configured video generation failed.' : 'Failed to generate video.', responseMode === 'byteplus' ? 503 : 500, responseMode);

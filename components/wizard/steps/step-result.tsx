@@ -119,13 +119,18 @@ export function StepResult({ onNavigate }: StepResultProps) {
                 </div>
                 <div className="mb-5 flex flex-wrap items-center gap-2 text-xs text-ink-500">
                   <span className="rounded-full bg-amber-100 px-2.5 py-1 font-medium text-amber-800">
-                    {latestVideo.source === 'byteplus' ? 'BytePlus output' : 'Local fallback output'}
+                    {latestVideo.platformMode === 'demo' ? 'Demo generic preview' : latestVideo.platformMode === 'local' ? 'Local generic preview' : latestVideo.source === 'byteplus' ? 'BytePlus output' : 'Fallback preview'}
                   </span>
                   <span className="capitalize">Status: {latestVideo.status || 'fallback'}</span>
                   {latestVideo.elapsedMs !== undefined && <span>• {latestVideo.elapsedMs}ms</span>}
                   {latestVideo.requestId && <span className="break-all">• Request: {latestVideo.requestId}</span>}
                   {latestVideo.taskId && <span className="break-all">• Task: {latestVideo.taskId}</span>}
                 </div>
+                {latestVideo.fulfillment === 'preview-only' && (
+                  <p className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                    Generic preview only. The fixed media does not fulfill the selected platform, style, language, ratio, resolution, duration, or audio.
+                  </p>
+                )}
                 {latestVideo.error && (
                   <p className="mb-5 text-sm text-amber-700">{latestVideo.error}</p>
                 )}

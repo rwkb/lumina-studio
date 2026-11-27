@@ -88,8 +88,7 @@ export function buildMockKeyframes(
 
 export function pickAlternateKeyframeImage(currentUrls: string[]): string {
   const available = KEYFRAME_POOL.filter((url) => !currentUrls.includes(url));
-  const source = available.length > 0 ? available : KEYFRAME_POOL;
-  return source[Math.floor(Math.random() * source.length)];
+  return available[0] || KEYFRAME_POOL[0];
 }
 
 export function buildMockVideos(
@@ -98,36 +97,23 @@ export function buildMockVideos(
   script: VideoScript,
 ): GeneratedVideo[] {
   // TODO: BACKEND - Replace with Seedance (BytePlus) image-to-video generation jobs.
-  const now = new Date().toISOString();
-  const poster = (index: number) =>
-    selected[index % selected.length]?.imageUrl ?? HERO_IMAGE;
-
-  return [
-    {
-      id: `video-${Date.now()}-a`,
-      title: `${product.name.trim() || 'Untitled'} | Hook Cut`,
-      platform: product.platform,
-      posterUrl: poster(0),
-      videoUrl: SAMPLE_VIDEO_URL,
-      caption: script.caption,
-      hashtags: script.hashtags,
-      createdAt: now,
-      source: 'fallback',
-      status: 'fallback',
-    },
-    {
-      id: `video-${Date.now()}-b`,
-      title: `${product.name.trim() || 'Untitled'} | Lifestyle Cut`,
-      platform: product.platform,
-      posterUrl: poster(1),
-      videoUrl: SAMPLE_VIDEO_URL,
-      caption: script.caption,
-      hashtags: script.hashtags,
-      createdAt: now,
-      source: 'fallback',
-      status: 'fallback',
-    },
-  ];
+  const poster = selected[0]?.imageUrl ?? HERO_IMAGE;
+  return [{
+    id: `mock-video-${selected.map((frame) => frame.id).join('-')}`,
+    title: `${product.name.trim() || 'Untitled'} | Generic preview`,
+    platform: product.platform,
+    posterUrl: poster,
+    videoUrl: SAMPLE_VIDEO_URL,
+    caption: script.caption,
+    hashtags: script.hashtags,
+    createdAt: '1970-01-01T00:00:00.000Z',
+    source: 'fallback',
+    status: 'fallback',
+    fulfillment: 'preview-only',
+    resolved: 'generic-preview-v1',
+    actualDurationSeconds: 5.568,
+    degradationCode: 'demo_asset_not_selection_aligned',
+  }];
 }
 
 export const RECENT_PROJECTS: LibraryItem[] = [
