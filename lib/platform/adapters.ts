@@ -49,6 +49,8 @@ export interface PlatformAdapter {
   createOrResumeJob(input: CreateJobInput): Promise<JobEnvelope>;
   dispatchJob?(input: DispatchJobInput): Promise<void>;
   updateJob?(job: JobRecord): Promise<void>;
+  /** Atomically leases a pending scene before any provider task is created. */
+  claimScene?(input: { jobId: string; sceneId: string; leaseOwner: string; leaseExpiresAt: string; idempotencyKey: string }): Promise<boolean>;
   /**
    * Explicit, idempotent completion transition for a signed artifact upload. When present,
    * the adapter must verify the remote record atomically advanced to the requested outcome

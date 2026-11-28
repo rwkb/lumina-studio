@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: script.source === 'byteplus', script: { ...script, requestId, ...(providerRequestId ? { providerRequestId } : {}), elapsedMs }, source: script.source, platformMode: config.mode, status: script.status, error: script.error, requestId, ...(providerRequestId ? { providerRequestId } : {}), elapsedMs, metadata: { source: script.source, platformMode: config.mode, status: script.status, fulfillment: script.fulfillment, tts: script.tts, error: script.error, requestId, ...(providerRequestId ? { providerRequestId } : {}), elapsedMs } });
   } catch (error) {
     if (isBoundedBodyError(error)) return publicErrorResponse(requestId, startedAt, 'invalid_body', error.message, 400, config.mode);
-    return publicErrorResponse(requestId, startedAt, configured ? 'generation_failed' : 'fallback_unavailable', configured ? 'Configured script generation failed.' : 'Failed to generate script.', configured ? 503 : 500, configured ? 'byteplus' : 'local');
+    return publicErrorResponse(requestId, startedAt, configured ? 'generation_failed' : 'fallback_unavailable', configured ? 'Configured script generation failed.' : 'Failed to generate script.', configured ? 503 : 500, config.mode);
   }
 }
 export async function GET() { return NextResponse.json({ status: 'ok', message: 'Script generation endpoint is ready' }); }

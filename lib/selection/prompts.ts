@@ -10,8 +10,8 @@ export interface CueWindows { hook: [number, number]; body: [number, number]; ct
 
 function durationSeconds(selection: Selection): number { return selection.durationSeconds; }
 function jsonValue(value: unknown, max = 4_000): string {
-  const encoded = JSON.stringify(String(value ?? '')).slice(0, max);
-  return encoded.endsWith('"') ? encoded : `${encoded.slice(0, Math.max(0, encoded.length - 1))}…"`;
+  const bounded = Array.from(String(value ?? '')).slice(0, max).join('');
+  return JSON.stringify(bounded);
 }
 function boundedPrompt(parts: string[]): string {
   const fixed = parts.slice(0, 2).join('');

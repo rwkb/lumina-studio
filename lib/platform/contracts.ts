@@ -33,6 +33,7 @@ export interface SceneResult {
   artifactId?: string;
   taskId?: string;
   leaseExpiresAt?: string;
+  leaseOwner?: string;
   error?: PublicError;
 }
 export type Fulfillment = 'fulfilled' | 'partial' | 'preview-only' | 'unavailable';

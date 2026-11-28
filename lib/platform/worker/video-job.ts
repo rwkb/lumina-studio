@@ -160,7 +160,7 @@ function unsafeIp(address: string): boolean {
   return ip === '::1' || ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe80') || ip.startsWith('ff');
 }
 
-async function providerResponse(url: string, expected: 'video' | 'poster'): Promise<Response> {
+async function providerResponse(url: string, expected: 'video' | 'poster', hostAllowlist: string[]): Promise<Response> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -168,11 +168,9 @@ async function providerResponse(url: string, expected: 'video' | 'poster'): Prom
     throw new Error('Provider returned an invalid media URL');
   }
   if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new Error('Provider media URL is not trusted');
-  const configuredHosts = (process.env.SEEDREEL_PROVIDER_HOST_ALLOWLIST || '').split(',').map((item) => item.trim().toLowerCase()).filter(Boolean);
-  const apiHost = new URL(process.env.BYTEPLUS_API_BASE || 'https://ark.ap-southeast.bytepluses.com').hostname.toLowerCase();
   const host = parsed.hostname.toLowerCase();
-  if (configuredHosts.length > 0 && !configuredHosts.includes(host)) throw new Error('Provider media host is not approved');
-  if (configuredHosts.length === 0 && apiHost && host !== apiHost) throw new Error('Provider media host is not approved');
+  const allowedHosts = new Set(hostAllowlist.map((item) => item.trim().toLowerCase()).filter(Boolean));
+  if (allowedHosts.size === 0 || !allowedHosts.has(host)) throw new Error('Provider media host is not approved');
   if (net.isIP(host) && unsafeIp(host)) throw new Error('Provider media host is private');
   const records = await dns.lookup(host, { all: true });
   if (records.length === 0 || records.some((record) => unsafeIp(record.address))) throw new Error('Provider media host is private');
@@ -190,6 +188,7 @@ async function publishProviderVideo(
   adapter: PlatformAdapter,
   job: JobRecord,
   video: GeneratedVideo,
+  hostAllowlist: string[],
 ): Promise<{ videoUrl: string; artifactId: string }> {
   if (adapter.config.mode !== 'byteplus') {
     const upload = await adapter.createArtifact({
@@ -205,7 +204,7 @@ async function publishProviderVideo(
     return { videoUrl: url, artifactId: upload.artifact.artifactId };
   }
 
-  const response = await providerResponse(video.videoUrl, 'video');
+  const response = await providerResponse(video.videoUrl, 'video', hostAllowlist);
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.byteLength < 1 || bytes.byteLength > MAX_PROVIDER_BYTES) throw new Error('Provider video exceeded the artifact limit');
   const published = await publishBytes(adapter, job, 'video', bytes, 'video/mp4', `${video.id}.mp4`);
@@ -217,9 +216,10 @@ async function publishProviderPoster(
   adapter: PlatformAdapter,
   job: JobRecord,
   video: GeneratedVideo,
+  hostAllowlist: string[],
 ): Promise<{ url: string; artifactId: string } | null> {
   if (adapter.config.mode !== 'byteplus') return null;
-  const response = await providerResponse(video.posterUrl, 'poster');
+  const response = await providerResponse(video.posterUrl, 'poster', hostAllowlist);
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.byteLength < 1 || bytes.byteLength > MAX_PROVIDER_BYTES) return null;
   const contentType = (response.headers.get('content-type') || 'image/jpeg').split(';')[0];
@@ -286,12 +286,38 @@ export async function runSeedReelVideoJob(
     const execution = configured ? (await loadExecutionCapabilities()).manifest : undefined;
     if (configured && (!capability || capability.revision !== input.plan?.capabilityRevision || !execution || execution.revision !== input.executionRevision || execution.revision !== job.plan?.executionRevision)) throw new Error('capability_revision_mismatch');
     const invalidRunningScenes = configured && job.plan ? job.plan.scenes.filter((scene) => scene.status === 'running' && (!scene.taskId || (scene.leaseExpiresAt && Date.parse(scene.leaseExpiresAt) <= Date.now()))) : [];
-    invalidRunningScenes.forEach((scene) => { scene.status = 'failed'; scene.error = { code: 'scene_failed', message: scene.taskId ? 'Running scene lease expired.' : 'Running scene has no durable provider task.' }; });
+    invalidRunningScenes.forEach((scene) => {
+      if (scene.taskId) {
+        scene.status = 'pending';
+        scene.leaseExpiresAt = undefined;
+        scene.leaseOwner = undefined;
+      } else {
+        scene.status = 'failed';
+        scene.error = { code: 'scene_failed', message: 'Running scene has no durable provider task.' };
+      }
+    });
     const pendingScenes = configured && job.plan ? job.plan.scenes.filter((scene) => scene.status === 'pending') : [];
-    const runningScenes = configured && job.plan ? job.plan.scenes.filter((scene) => scene.status === 'running' && Boolean(scene.taskId)) : [];
-    const resumableScenes = [...pendingScenes, ...runningScenes];
-    const batchScenes = configured && input.plan ? resumableScenes.slice(0, Math.max(1, input.admission?.concurrency || 1)) : input.plan?.scenes;
-    const resumeTaskIds = Object.fromEntries(runningScenes.map((scene) => [scene.sceneId, scene.taskId as string]));
+    const leaseOwner = crypto.randomUUID();
+    const leaseExpiresAt = new Date(Date.now() + 120_000).toISOString();
+    const claimLimit = Math.max(1, input.admission?.concurrency || 1);
+    const claimedScenes: typeof pendingScenes = [];
+    for (const scene of pendingScenes) {
+      if (claimedScenes.length >= claimLimit) break;
+      const claimed = await adapter.claimScene?.({ jobId: job.jobId, sceneId: scene.sceneId, leaseOwner, leaseExpiresAt, idempotencyKey: `${job.idempotencyKey}:${scene.sceneId}:${leaseOwner}` });
+      if (!claimed) continue;
+      scene.status = 'running';
+      scene.leaseOwner = leaseOwner;
+      scene.leaseExpiresAt = leaseExpiresAt;
+      claimedScenes.push(scene);
+    }
+    if (configured) await persist(adapter, job);
+    const batchScenes = configured && input.plan ? claimedScenes : input.plan?.scenes;
+    const resumeTaskIds = Object.fromEntries(claimedScenes.filter((scene) => Boolean(scene.taskId)).map((scene) => [scene.sceneId, scene.taskId as string]));
+    if (configured && batchScenes?.length === 0) {
+      job.status = job.plan?.scenes.some((scene) => scene.status === 'failed') ? 'partial' : 'running';
+      await persist(adapter, job);
+      return job;
+    }
     const executionPlan = input.plan && batchScenes && configured ? { ...input.plan, scenes: input.plan.scenes.filter((scene) => batchScenes.some((candidate) => candidate.sceneId === scene.sceneId)) } : input.plan;
     const generated = await generateVideos(resolvedInput.keyframes, resolvedInput.product, input.script, {
       duration,
@@ -305,13 +331,13 @@ export async function runSeedReelVideoJob(
       resumeTaskIds,
       onTaskCreated: async (sceneId, taskId) => {
         const scene = job.plan?.scenes.find((item) => item.sceneId === sceneId);
-        if (scene) { scene.status = 'running'; scene.taskId = taskId; scene.leaseExpiresAt = new Date(Date.now() + 120_000).toISOString(); }
+        if (scene && scene.leaseOwner === leaseOwner) { scene.status = 'running'; scene.taskId = taskId; scene.leaseExpiresAt = leaseExpiresAt; }
         job.checkpoint = { nextSceneIndex: job.plan?.scenes.findIndex((item) => item.sceneId === sceneId) || 0, revision: job.plan?.planHash || '' };
         await persist(adapter, job);
       },
       onVideo: async (video) => {
         const scene = job.plan?.scenes.find((item) => item.sceneId === video.id);
-        if (scene) { scene.status = 'succeeded'; scene.taskId = video.taskId; scene.leaseExpiresAt = undefined; }
+        if (scene && scene.leaseOwner === leaseOwner) { scene.status = 'running'; scene.taskId = video.taskId; }
         stage(job, 'video', 'running', {
           source: sourceFor(adapter),
           taskId: video.taskId,
@@ -323,7 +349,7 @@ export async function runSeedReelVideoJob(
       },
       onVideoError: async (video) => {
         const scene = job.plan?.scenes.find((item) => item.sceneId === video.id);
-        if (scene) { scene.status = 'failed'; scene.taskId = video.taskId; scene.error = { code: 'scene_failed', message: video.error || 'Video scene failed' }; }
+        if (scene && scene.leaseOwner === leaseOwner) { scene.status = 'failed'; scene.taskId = video.taskId; scene.leaseOwner = undefined; scene.error = { code: 'scene_failed', message: video.error || 'Video scene failed' }; }
         stage(job, 'video', 'failed', {
           source: sourceFor(adapter),
           taskId: video.taskId,
@@ -348,12 +374,18 @@ export async function runSeedReelVideoJob(
         }
         continue;
       }
-      const published = await publishProviderVideo(adapter, job, video);
+      const claimedScene = job.plan?.scenes.find((item) => item.sceneId === video.id);
+      if (configured && claimedScene?.leaseOwner !== leaseOwner) {
+        sceneErrors.push(`${video.id}: Scene lease is no longer owned`);
+        continue;
+      }
+      const providerHosts = capability?.output.hostAllowlist || [];
+      const published = await publishProviderVideo(adapter, job, video, providerHosts);
       artifactIds.push(published.artifactId);
       let poster: { url: string; artifactId: string } | null = null;
       if (configured) {
         try {
-          poster = await publishProviderPoster(adapter, job, video);
+          poster = await publishProviderPoster(adapter, job, video, providerHosts);
           if (poster) artifactIds.push(poster.artifactId);
         } catch {
           posterErrors.push(`${video.id}: Poster artifact publication unavailable`);
@@ -362,7 +394,7 @@ export async function runSeedReelVideoJob(
       playbackVideos.push({ ...video, videoUrl: published.videoUrl, posterUrl: poster?.url || video.posterUrl });
       resultVideos.push(safeVideo(video, published.videoUrl, published.artifactId, configured, poster?.url || '', poster?.artifactId));
       const sceneRecord = job.plan?.scenes.find((item) => item.sceneId === video.id);
-      if (sceneRecord) { sceneRecord.status = 'succeeded'; sceneRecord.artifactId = published.artifactId; }
+      if (sceneRecord) { sceneRecord.status = 'succeeded'; sceneRecord.artifactId = published.artifactId; sceneRecord.leaseExpiresAt = undefined; sceneRecord.leaseOwner = undefined; }
       stage(job, 'video', 'running', {
         source: sourceFor(adapter),
         taskId: video.taskId,
@@ -398,7 +430,7 @@ export async function runSeedReelVideoJob(
         requestId: job.requestId,
         deadlineMs: 30_000,
         publishable: configured,
-        assemblyPlan: input.plan ? { planHash: input.plan.planHash, targetDurationSeconds: input.plan.targetDurationSeconds, frameRate: capability?.frameRate || 30, transitionSeconds: 0.25, scenes: input.plan.scenes.map((scene) => ({ sceneId: scene.sceneId, path: playbackVideos.find((video) => video.id === scene.sceneId)?.videoUrl || '', trimStartSeconds: 0, trimEndSeconds: scene.trimSeconds, startSeconds: scene.startSeconds, endSeconds: scene.endSeconds })) } : undefined,
+        assemblyPlan: input.plan ? { planHash: input.plan.planHash, targetDurationSeconds: input.plan.targetDurationSeconds, frameRate: capability?.frameRate || 30, width: input.plan.output.width, height: input.plan.output.height, transitionSeconds: 0.25, scenes: input.plan.scenes.map((scene) => ({ sceneId: scene.sceneId, path: playbackVideos.find((video) => video.id === scene.sceneId)?.videoUrl || '', trimStartSeconds: 0, trimEndSeconds: scene.trimSeconds, startSeconds: scene.startSeconds, endSeconds: scene.endSeconds })) } : undefined,
         mediaHostAllowlist: configured && adapter.config.artifactDeliveryBaseUrl
           ? [new URL(adapter.config.artifactDeliveryBaseUrl).hostname]
           : [],

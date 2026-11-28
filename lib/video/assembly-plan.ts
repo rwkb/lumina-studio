@@ -1,7 +1,7 @@
 import type { ScenePlan } from './scene-planner';
 
 export interface AssemblyInput { sceneId: string; path: string; }
-export interface AssemblyPlan { planHash: string; targetDurationSeconds: number; frameRate: number; transitionSeconds: 0.25; scenes: Array<{ sceneId: string; path: string; trimStartSeconds: number; trimEndSeconds: number; startSeconds: number; endSeconds: number }>; }
+export interface AssemblyPlan { planHash: string; targetDurationSeconds: number; frameRate: number; width?: number; height?: number; codec?: string; transitionSeconds: 0.25; scenes: Array<{ sceneId: string; path: string; trimStartSeconds: number; trimEndSeconds: number; startSeconds: number; endSeconds: number }>; }
 export function buildAssemblyPlan(plan: ScenePlan, inputs: AssemblyInput[], frameRate: number): AssemblyPlan {
   const byId = new Map(inputs.map((input) => [input.sceneId, input]));
   return { planHash: plan.planHash, targetDurationSeconds: plan.targetDurationSeconds, frameRate, transitionSeconds: 0.25, scenes: plan.scenes.map((scene) => ({ sceneId: scene.sceneId, path: byId.get(scene.sceneId)?.path || '', trimStartSeconds: 0, trimEndSeconds: scene.trimSeconds, startSeconds: scene.startSeconds, endSeconds: scene.endSeconds })) };

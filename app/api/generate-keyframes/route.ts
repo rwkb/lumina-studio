@@ -50,6 +50,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: result.source === 'byteplus', keyframes: responseKeyframes, keyframe: regenerateIndex !== undefined ? responseKeyframes[0] : undefined, regenerateIndex: regenerateIndex !== undefined ? regenerateIndex : undefined, source: result.source, platformMode: config.mode, status: result.status, error: result.error, requestId, elapsedMs, usedFallback: result.fallbackCount > 0, fallbackCount: result.fallbackCount, successCount: result.successCount, errorDetails: result.errorDetails, metadata });
   } catch (error) {
     if (isBoundedBodyError(error)) return publicErrorResponse(requestId, startedAt, 'invalid_body', error.message, 400, config.mode);
-    return publicErrorResponse(requestId, startedAt, configured ? 'generation_failed' : 'fallback_unavailable', configured ? 'Configured keyframe generation failed.' : 'Failed to generate keyframes.', configured ? 503 : 500, configured ? 'byteplus' : 'local');
+    return publicErrorResponse(requestId, startedAt, configured ? 'generation_failed' : 'fallback_unavailable', configured ? 'Configured keyframe generation failed.' : 'Failed to generate keyframes.', configured ? 503 : 500, config.mode);
   }
 }

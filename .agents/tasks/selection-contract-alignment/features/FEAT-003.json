@@ -44,7 +44,12 @@
                                     "Worker continuation polls stored task IDs only, tracks expiring leases, and revalidates provider and execution revisions before provider calls.",
                                     "Assembly measures every stored-plan scene and the output with ffprobe and uses the verified frame rate for tolerance.",
                                     "Artifact completion no longer accepts caller attestation; adapter completion validates authoritative server-side metadata before compare-and-set readiness.",
-                                    "Persistence normalization clears invalid media dependency graphs atomically, including generated videos, jobs, source references, keyframes, artifacts, and telemetry."
+                                    "Persistence normalization clears invalid media dependency graphs atomically, including generated videos, jobs, source references, keyframes, artifacts, and telemetry.",
+                                "Legacy unplanned video helpers are preview-only and the exported legacy client cannot perform provider calls; configured video requires a capability-approved stored scene plan.",
+                                "Worker scene execution claims a durable lease before task creation and checks lease ownership before polling, publication, and completion.",
+                                "Provider media ingestion uses the verified capability manifest host allowlist, and stored-plan assembly probes codec, raster, frame rate, duration, and tolerance with the resolved frame rate.",
+                                "Planned scenes use the bounded structured prompt builder with valid JSON delimiters, and hydration preserves validated source artifacts while clearing downstream state.",
+                                "Demo and availability error envelopes report the resolved platform mode, verification tooling is pinned, and Playwright/FFmpeg fixture runners are wired with explicit optional-tool skips."
                                 ],
     "verification_results":  {
                                  "commands":  [
@@ -62,6 +67,6 @@
                                                   "npm run build",
                                                   "git diff --check"
                                               ],
-                                 "result":  "all passed; unit 14 files/34 tests, integration 8 files/11 tests, assembly 2 files/2 tests, browser 4 files/4 tests, and demo-no-network 1 file/1 test passed; traceability passed with 16 implementation boundaries; IGA passed read-only with execution facts explicitly unknown/blocking; migration and phase-2 asset checks passed; typecheck, lint, build, and git diff --check passed; lint retained five pre-existing @next/next/no-img-element warnings; no credentialed provider, deployment, secret, environment, DNS, or traffic operation was run"
+                                 "result":  "all passed; unit 14 files/34 tests, integration 8 files/11 tests, assembly 2 files/2 tests passed with one optional FFmpeg fixture skipped because FFmpeg/ffprobe are not installed, Playwright browser contract 2 passed and one UI test skipped because Chromium is not installed, and demo-no-network 1 file/1 test passed; traceability passed with 16 implementation boundaries; IGA passed read-only with execution facts explicitly unknown/blocking; migration and phase-2 asset checks passed; typecheck, lint, build, and git diff --check passed; lint retained five pre-existing @next/next/no-img-element warnings; no credentialed provider, deployment, secret, environment, DNS, or traffic operation was run"
                              }
 }

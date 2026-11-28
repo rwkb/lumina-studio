@@ -82,18 +82,20 @@ export function normalizePersistedState<T extends PersistedWizardState>(saved: u
   const unreferencedJob = Boolean(rawJobId && !rawTelemetry.video && generatedVideos.length === 0);
   const invalidVideoChain = hasInvalidPersistedVideo || (Array.isArray(persisted.generatedVideos) && persisted.generatedVideos.length > 0 && generatedVideos.length === 0);
   const invalidSourceChain = Boolean(rawSourceArtifactId && !rawArtifacts.some((artifact) => artifact.artifactId === rawSourceArtifactId && artifact.kind === 'source-image'));
-  const clearDependentState = invalidScriptChain || invalidKeyframeChain || invalidVideoChain || invalidSourceChain || unreferencedJob;
+  const clearGeneratedState = invalidScriptChain || invalidKeyframeChain || invalidVideoChain || invalidSourceChain || unreferencedJob;
   if (invalidScriptChain) issues.push('cleared downstream state after invalid script');
   if (unreferencedJob) issues.push('cleared unreferenced job');
   if (invalidVideoChain) issues.push('cleared invalid generated-video dependency graph');
-  if (invalidSourceChain) issues.push('cleared unowned source-artifact dependency graph');  const clearMediaGraph = invalidVideoChain || invalidSourceChain;
-  const effectiveKeyframes = clearMediaGraph ? [] : keyframes;
-  const effectiveSelectedKeyframeIds = clearMediaGraph ? [] : selectedKeyframeIds;
-  const effectiveVideos = clearDependentState ? [] : generatedVideos;
-  const effectiveJobId = clearDependentState ? undefined : rawJobId;
-  const effectiveSourceArtifactId = clearDependentState || !product.imageUrl ? undefined : rawSourceArtifactId;
-  const effectiveArtifacts = clearDependentState ? [] : rawArtifacts;
-  const effectiveTelemetry = clearDependentState ? {} : rawTelemetry;
+  if (invalidSourceChain) issues.push('cleared unowned source-artifact dependency graph');
+  const effectiveKeyframes = (invalidKeyframeChain || invalidVideoChain || invalidSourceChain) ? [] : keyframes;
+  const effectiveSelectedKeyframeIds = (invalidKeyframeChain || invalidVideoChain || invalidSourceChain) ? [] : selectedKeyframeIds;
+  const effectiveVideos = clearGeneratedState ? [] : generatedVideos;
+  const effectiveJobId = clearGeneratedState ? undefined : rawJobId;
+  const effectiveSourceArtifactId = invalidSourceChain || !product.imageUrl ? undefined : rawSourceArtifactId;
+  const effectiveArtifacts = clearGeneratedState
+    ? rawArtifacts.filter((artifact) => artifact.kind === 'source-image' && artifact.artifactId === effectiveSourceArtifactId)
+    : rawArtifacts;
+  const effectiveTelemetry = clearGeneratedState ? {} : rawTelemetry;
   const state = { ...current, ...persisted, version: 1, currentStep: Math.min(5, Math.max(1, Number(persisted.currentStep) || earliest)) as WizardStep, product, script: invalidScriptChain ? null : script, keyframes: effectiveKeyframes, selectedKeyframeIds: effectiveSelectedKeyframeIds, generatedVideos: effectiveVideos, demoMode: persisted.demoMode === true, projectId, jobId: effectiveJobId, sourceArtifactId: effectiveSourceArtifactId, artifacts: effectiveArtifacts, telemetry: effectiveTelemetry } as T;
   const normalizedState = state as T & { currentStep: WizardStep };
   if (normalizedState.currentStep > earliest) normalizedState.currentStep = earliest;

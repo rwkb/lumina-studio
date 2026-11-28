@@ -64,7 +64,7 @@ function safeSelection(value: unknown): SelectionSnapshot | undefined {
   return { contractVersion: item.contractVersion.slice(0, 64), platform: item.platform.slice(0, 64), style: item.style.slice(0, 64), language: item.language.slice(0, 32), durationSeconds: item.durationSeconds as 15 | 30 | 60, keyframeIds, ...(safeSelectionFields(item.selected) ? { selected: safeSelectionFields(item.selected) } : {}), ...(safeSelectionFields(item.resolved) ? { resolved: safeSelectionFields(item.resolved) } : {}) };
 }
 function safeFulfillment(value: unknown): Fulfillment | undefined { return value === 'fulfilled' || value === 'partial' || value === 'preview-only' || value === 'unavailable' ? value : undefined; }
-function safeScenes(value: unknown): SceneResult[] | undefined { if (!Array.isArray(value)) return undefined; return value.slice(0, 12).flatMap((entry) => { const item = recordValue(entry); if (!item || typeof item.sceneId !== 'string' || typeof item.sourceKeyframeId !== 'string' || !['pending', 'running', 'succeeded', 'failed'].includes(item.status as string)) return []; return [{ sceneId: item.sceneId.slice(0, 128), sourceKeyframeId: item.sourceKeyframeId.slice(0, 128), status: item.status as SceneResult['status'], requestedDurationSeconds: typeof item.requestedDurationSeconds === 'number' ? item.requestedDurationSeconds : 0, ...(typeof item.actualDurationSeconds === 'number' ? { actualDurationSeconds: item.actualDurationSeconds } : {}), ...(typeof item.trimSeconds === 'number' ? { trimSeconds: item.trimSeconds } : {}), ...(typeof item.startSeconds === 'number' ? { startSeconds: item.startSeconds } : {}), ...(typeof item.endSeconds === 'number' ? { endSeconds: item.endSeconds } : {}), ...(typeof item.artifactId === 'string' ? { artifactId: item.artifactId.slice(0, 128) } : {}), ...(typeof item.taskId === 'string' ? { taskId: item.taskId.slice(0, 256) } : {}), ...(typeof item.leaseExpiresAt === 'string' ? { leaseExpiresAt: item.leaseExpiresAt.slice(0, 128) } : {}) }]; }); }
+function safeScenes(value: unknown): SceneResult[] | undefined { if (!Array.isArray(value)) return undefined; return value.slice(0, 12).flatMap((entry) => { const item = recordValue(entry); if (!item || typeof item.sceneId !== 'string' || typeof item.sourceKeyframeId !== 'string' || !['pending', 'running', 'succeeded', 'failed'].includes(item.status as string)) return []; return [{ sceneId: item.sceneId.slice(0, 128), sourceKeyframeId: item.sourceKeyframeId.slice(0, 128), status: item.status as SceneResult['status'], requestedDurationSeconds: typeof item.requestedDurationSeconds === 'number' ? item.requestedDurationSeconds : 0, ...(typeof item.actualDurationSeconds === 'number' ? { actualDurationSeconds: item.actualDurationSeconds } : {}), ...(typeof item.trimSeconds === 'number' ? { trimSeconds: item.trimSeconds } : {}), ...(typeof item.startSeconds === 'number' ? { startSeconds: item.startSeconds } : {}), ...(typeof item.endSeconds === 'number' ? { endSeconds: item.endSeconds } : {}), ...(typeof item.artifactId === 'string' ? { artifactId: item.artifactId.slice(0, 128) } : {}), ...(typeof item.taskId === 'string' ? { taskId: item.taskId.slice(0, 256) } : {}), ...(typeof item.leaseExpiresAt === 'string' ? { leaseExpiresAt: item.leaseExpiresAt.slice(0, 128) } : {}), ...(typeof item.leaseOwner === 'string' ? { leaseOwner: item.leaseOwner.slice(0, 128) } : {}) }]; }); }
 function safeMeasurement(value: unknown): AssemblyMeasurement | undefined { const item = recordValue(value); return item && typeof item.targetDurationSeconds === 'number' ? { targetDurationSeconds: item.targetDurationSeconds, ...(typeof item.actualDurationSeconds === 'number' ? { actualDurationSeconds: item.actualDurationSeconds } : {}), ...(typeof item.toleranceSeconds === 'number' ? { toleranceSeconds: item.toleranceSeconds } : {}), ...(typeof item.withinTolerance === 'boolean' ? { withinTolerance: item.withinTolerance } : {}) } : undefined; }
 function safeSource(value: unknown): JobRecord['source'] {
   return value === 'demo' || value === 'local' || value === 'byteplus' ? value : 'byteplus';
@@ -485,6 +485,21 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
       headers: { 'Content-Type': 'application/json', 'X-Idempotency-Key': input.jobId },
       body: JSON.stringify(input.payload),
     });
+  }
+
+  async claimScene(input: { jobId: string; sceneId: string; leaseOwner: string; leaseExpiresAt: string; idempotencyKey: string }): Promise<boolean> {
+    this.ensureConfigured();
+    const base = this.config.controlPlaneBaseUrl as string;
+    try {
+      const value = await fetchJson(`${base}/jobs/${encodeURIComponent(input.jobId)}/scenes/${encodeURIComponent(input.sceneId)}/claim`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Idempotency-Key': input.idempotencyKey },
+        body: JSON.stringify({ leaseOwner: input.leaseOwner, leaseExpiresAt: input.leaseExpiresAt }),
+      });
+      return value.claimed === true;
+    } catch {
+      return false;
+    }
   }
 
   async updateJob(job: JobRecord): Promise<void> {

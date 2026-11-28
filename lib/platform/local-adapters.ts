@@ -139,6 +139,18 @@ export class LocalPlatformAdapter implements PlatformAdapter {
     return envelope(job);
   }
 
+  async claimScene(input: { jobId: string; sceneId: string; leaseOwner: string; leaseExpiresAt: string; idempotencyKey: string }): Promise<boolean> {
+    const job = jobs.get(input.jobId);
+    if (!job) return false;
+    const scene = job.plan?.scenes.find((item) => item.sceneId === input.sceneId);
+    if (!scene || scene.status !== 'pending') return false;
+    scene.status = 'running';
+    scene.leaseOwner = input.leaseOwner;
+    scene.leaseExpiresAt = input.leaseExpiresAt;
+    job.updatedAt = now();
+    jobs.set(job.jobId, job);
+    return true;
+  }
   async completeArtifact(input: CompleteArtifactInput): Promise<ArtifactRecord> {
     const artifact = artifacts.get(input.artifactId);
     if (!artifact || artifact.status !== 'pending') throw new PlatformAdapterError('Artifact completion is unavailable', 409);
