@@ -3,7 +3,7 @@ import { isAdapterError } from '@/lib/platform/adapters';
 import { getPlatformConfig } from '@/lib/platform/config';
 import { getPlatformAdapter } from '@/lib/platform';
 import { boundedNumber, boundedString, errorResponse, readBoundedJson } from '@/lib/platform/http';
-import { fetchTrustedImage, MAX_SOURCE_IMAGE_BYTES, uploadArtifactBytes } from '@/lib/platform/media-artifacts';
+import { fetchTrustedImage, mediaArtifactPublicError, MediaArtifactError, MAX_SOURCE_IMAGE_BYTES, uploadArtifactBytes } from '@/lib/platform/media-artifacts';
 import type { ArtifactKind } from '@/lib/platform/contracts';
 
 const ARTIFACT_KINDS: ArtifactKind[] = ['source-image', 'keyframe', 'video', 'poster', 'manifest'];
@@ -71,6 +71,10 @@ export async function POST(request: NextRequest) {
     });
     return NextResponse.json({ ...result, requestId, elapsedMs: Date.now() - startedAt });
   } catch (error) {
+    if (error instanceof MediaArtifactError) {
+      const mapped = mediaArtifactPublicError(error);
+      return errorResponse(requestId, startedAt, mapped.message, mapped.status, config.mode, mapped.code);
+    }
     if (isAdapterError(error)) return errorResponse(requestId, startedAt, error.publicMessage, error.statusCode, config.mode);
     return errorResponse(requestId, startedAt, 'Artifact upload request is invalid', 400, config.mode);
   }

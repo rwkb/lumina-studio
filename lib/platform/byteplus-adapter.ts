@@ -64,7 +64,7 @@ function safeSelection(value: unknown): SelectionSnapshot | undefined {
   return { contractVersion: item.contractVersion.slice(0, 64), platform: item.platform.slice(0, 64), style: item.style.slice(0, 64), language: item.language.slice(0, 32), durationSeconds: item.durationSeconds as 15 | 30 | 60, keyframeIds, ...(safeSelectionFields(item.selected) ? { selected: safeSelectionFields(item.selected) } : {}), ...(safeSelectionFields(item.resolved) ? { resolved: safeSelectionFields(item.resolved) } : {}) };
 }
 function safeFulfillment(value: unknown): Fulfillment | undefined { return value === 'fulfilled' || value === 'partial' || value === 'preview-only' || value === 'unavailable' ? value : undefined; }
-function safeScenes(value: unknown): SceneResult[] | undefined { if (!Array.isArray(value)) return undefined; return value.slice(0, 12).flatMap((entry) => { const item = recordValue(entry); if (!item || typeof item.sceneId !== 'string' || typeof item.sourceKeyframeId !== 'string' || !['pending', 'running', 'succeeded', 'failed'].includes(item.status as string)) return []; return [{ sceneId: item.sceneId.slice(0, 128), sourceKeyframeId: item.sourceKeyframeId.slice(0, 128), status: item.status as SceneResult['status'], requestedDurationSeconds: typeof item.requestedDurationSeconds === 'number' ? item.requestedDurationSeconds : 0, ...(typeof item.actualDurationSeconds === 'number' ? { actualDurationSeconds: item.actualDurationSeconds } : {}), ...(typeof item.trimSeconds === 'number' ? { trimSeconds: item.trimSeconds } : {}), ...(typeof item.startSeconds === 'number' ? { startSeconds: item.startSeconds } : {}), ...(typeof item.endSeconds === 'number' ? { endSeconds: item.endSeconds } : {}), ...(typeof item.artifactId === 'string' ? { artifactId: item.artifactId.slice(0, 128) } : {}), ...(typeof item.taskId === 'string' ? { taskId: item.taskId.slice(0, 256) } : {}), ...(typeof item.leaseExpiresAt === 'string' ? { leaseExpiresAt: item.leaseExpiresAt.slice(0, 128) } : {}), ...(typeof item.leaseOwner === 'string' ? { leaseOwner: item.leaseOwner.slice(0, 128) } : {}) }]; }); }
+function safeScenes(value: unknown): SceneResult[] | undefined { if (!Array.isArray(value)) return undefined; return value.slice(0, 12).flatMap((entry) => { const item = recordValue(entry); if (!item || typeof item.sceneId !== 'string' || typeof item.sourceKeyframeId !== 'string' || !['pending', 'running', 'succeeded', 'failed'].includes(item.status as string)) return []; return [{ sceneId: item.sceneId.slice(0, 128), sourceKeyframeId: item.sourceKeyframeId.slice(0, 128), status: item.status as SceneResult['status'], requestedDurationSeconds: typeof item.requestedDurationSeconds === 'number' ? item.requestedDurationSeconds : 0, ...(typeof item.actualDurationSeconds === 'number' ? { actualDurationSeconds: item.actualDurationSeconds } : {}), ...(typeof item.trimSeconds === 'number' ? { trimSeconds: item.trimSeconds } : {}), ...(typeof item.startSeconds === 'number' ? { startSeconds: item.startSeconds } : {}), ...(typeof item.endSeconds === 'number' ? { endSeconds: item.endSeconds } : {}), ...(typeof item.artifactId === 'string' ? { artifactId: item.artifactId.slice(0, 128) } : {}), ...(typeof item.taskId === 'string' ? { taskId: item.taskId.slice(0, 256) } : {}), ...(typeof item.providerIdempotencyKey === 'string' ? { providerIdempotencyKey: item.providerIdempotencyKey.slice(0, 256) } : {}), ...(typeof item.leaseExpiresAt === 'string' ? { leaseExpiresAt: item.leaseExpiresAt.slice(0, 128) } : {}), ...(typeof item.leaseOwner === 'string' ? { leaseOwner: item.leaseOwner.slice(0, 128) } : {}) }]; }); }
 function safeMeasurement(value: unknown): AssemblyMeasurement | undefined { const item = recordValue(value); return item && typeof item.targetDurationSeconds === 'number' ? { targetDurationSeconds: item.targetDurationSeconds, ...(typeof item.actualDurationSeconds === 'number' ? { actualDurationSeconds: item.actualDurationSeconds } : {}), ...(typeof item.toleranceSeconds === 'number' ? { toleranceSeconds: item.toleranceSeconds } : {}), ...(typeof item.withinTolerance === 'boolean' ? { withinTolerance: item.withinTolerance } : {}) } : undefined; }
 function safeSource(value: unknown): JobRecord['source'] {
   return value === 'demo' || value === 'local' || value === 'byteplus' ? value : 'byteplus';
@@ -502,13 +502,20 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
     }
   }
 
-  async updateJob(job: JobRecord): Promise<void> {
+  async updateJob(job: JobRecord, condition?: { planHash?: string; sceneId?: string; leaseOwner?: string; leaseExpiresAt?: string }): Promise<void> {
     this.ensureConfigured();
     const base = this.config.controlPlaneBaseUrl as string;
     await fetchJson(`${base}/jobs/${encodeURIComponent(job.jobId)}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', 'X-Request-Id': job.requestId },
-      body: JSON.stringify({ job }),
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Request-Id': job.requestId,
+        ...(condition?.planHash ? { 'If-Match': condition.planHash } : {}),
+        ...(condition?.sceneId ? { 'X-Scene-Id': condition.sceneId } : {}),
+        ...(condition?.leaseOwner ? { 'X-Scene-Lease-Owner': condition.leaseOwner } : {}),
+        ...(condition?.leaseExpiresAt ? { 'X-Scene-Lease-Expires-At': condition.leaseExpiresAt } : {}),
+      },
+      body: JSON.stringify({ job, condition }),
     });
   }
 }

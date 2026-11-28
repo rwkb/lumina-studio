@@ -9,6 +9,7 @@ export interface PlannedSceneInput {
   requestedDurationSeconds: number;
   prompt: string;
   imageUrl: string;
+  idempotencyKey?: string;
   output: { aspectRatio: string; width: number; height: number; providerResolution: string };
 }
 

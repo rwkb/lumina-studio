@@ -15,6 +15,17 @@ export interface TrustedMedia {
 export interface ImageAttestation { observedContentType: 'image/jpeg' | 'image/png' | 'image/webp'; observedByteSize: number; observedMagicBytes: string; sha256: string; }
 export class MediaArtifactError extends Error { readonly code: 'invalid_url' | 'unsafe_host' | 'unsupported_type' | 'too_large' | 'download_failed' | 'ownership_failed'; constructor(code: MediaArtifactError['code'], message: string) { super(message); this.name = 'MediaArtifactError'; this.code = code; } }
 
+export function mediaArtifactPublicError(error: MediaArtifactError): { code: string; message: string; status: number } {
+  const errors: Record<MediaArtifactError['code'], { code: string; message: string; status: number }> = {
+    invalid_url: { code: 'artifact_invalid_url', message: 'The media URL is invalid.', status: 400 },
+    unsafe_host: { code: 'artifact_unsafe_host', message: 'The media host is not approved.', status: 400 },
+    unsupported_type: { code: 'artifact_unsupported_type', message: 'The media type is unsupported.', status: 400 },
+    too_large: { code: 'artifact_too_large', message: 'The media exceeds the allowed size.', status: 413 },
+    download_failed: { code: 'artifact_download_failed', message: 'The media could not be downloaded.', status: 502 },
+    ownership_failed: { code: 'artifact_ownership_failed', message: 'The media is not owned by this job.', status: 403 },
+  };
+  return errors[error.code];
+}
 export function attestImageBytes(bytes: Uint8Array, declaredContentType?: string): ImageAttestation {
   const type = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? 'image/jpeg'
     : bytes.length >= 8 && bytes.slice(0, 8).every((value, index) => value === [137, 80, 78, 71, 13, 10, 26, 10][index]) ? 'image/png'
@@ -49,36 +60,42 @@ export async function fetchTrustedImage(
   try {
     parsed = new URL(url);
   } catch {
-    throw new Error('Image URL is invalid');
+    throw new MediaArtifactError('invalid_url', 'Image URL is invalid.');
   }
   if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
-    throw new Error('Image URL must use HTTPS');
+    throw new MediaArtifactError('unsafe_host', 'Image URL must use HTTPS.');
   }
 
   const host = parsed.hostname.toLowerCase();
   const allowlist = normalizedHosts(options.hostAllowlist);
   if (allowlist.size > 0 && !allowlist.has(host) && !allowlist.has(`${host}:${parsed.port || '443'}`)) {
-    throw new Error('Image host is not approved');
+    throw new MediaArtifactError('unsafe_host', 'Image host is not approved.');
   }
-  if (net.isIP(host) && unsafeIp(host)) throw new Error('Image host is private');
-  const records = await dns.lookup(host, { all: true });
+  if (net.isIP(host) && unsafeIp(host)) throw new MediaArtifactError('unsafe_host', 'Image host is private.');
+  let records;
+  try { records = await dns.lookup(host, { all: true }); } catch { throw new MediaArtifactError('unsafe_host', 'Image host could not be resolved.'); }
   if (records.length === 0 || records.some((record) => unsafeIp(record.address))) {
-    throw new Error('Image host is private');
+    throw new MediaArtifactError('unsafe_host', 'Image host is private.');
   }
 
-  const response = await fetch(parsed.toString(), {
-    redirect: 'error',
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!response.ok) throw new Error('Image could not be downloaded');
+  let response: Response;
+  try {
+    response = await fetch(parsed.toString(), {
+      redirect: 'error',
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    throw new MediaArtifactError('download_failed', 'Image could not be downloaded.');
+  }
+  if (!response.ok) throw new MediaArtifactError('download_failed', 'Image could not be downloaded.');
   const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) {
-    throw new Error('Image media type is invalid');
+    throw new MediaArtifactError('unsupported_type', 'Image media type is invalid.');
   }
   const maxBytes = options.maxBytes || MAX_SOURCE_IMAGE_BYTES;
   const declared = Number(response.headers.get('content-length') || 0);
   if (response.headers.has('content-length') && (declared < 1 || declared > maxBytes)) {
-    throw new Error('Image exceeded the artifact limit');
+    throw new MediaArtifactError('too_large', 'Image exceeded the artifact limit');
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.byteLength < 1 || bytes.byteLength > maxBytes) throw new MediaArtifactError('too_large', 'Image exceeded the artifact limit');

@@ -139,6 +139,17 @@ export class LocalPlatformAdapter implements PlatformAdapter {
     return envelope(job);
   }
 
+  async updateJob(job: JobRecord, condition?: { planHash?: string; sceneId?: string; leaseOwner?: string; leaseExpiresAt?: string }): Promise<void> {
+    const current = jobs.get(job.jobId);
+    if (!current) throw new PlatformAdapterError('Job update is unavailable', 404);
+    if (condition?.planHash && current.plan?.planHash !== condition.planHash) throw new PlatformAdapterError('Job revision is stale', 409);
+    if (condition?.sceneId) {
+      const scene = current.plan?.scenes.find((item) => item.sceneId === condition.sceneId);
+      if (!scene || scene.leaseOwner !== condition.leaseOwner || scene.leaseExpiresAt !== condition.leaseExpiresAt || Date.parse(scene.leaseExpiresAt || '') <= Date.now()) throw new PlatformAdapterError('Scene lease is stale', 409);
+    }
+    jobs.set(job.jobId, job);
+  }
+
   async claimScene(input: { jobId: string; sceneId: string; leaseOwner: string; leaseExpiresAt: string; idempotencyKey: string }): Promise<boolean> {
     const job = jobs.get(input.jobId);
     if (!job) return false;

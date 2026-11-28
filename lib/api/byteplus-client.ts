@@ -7,9 +7,18 @@
  * - Seedance: Video generation from images
  */
 
-import type { SeedanceCapabilityManifest } from '@/lib/provider/seedance-capabilities';
+import { capabilityEvidenceApproved, type SeedanceCapabilityManifest } from '@/lib/provider/seedance-capabilities';
 import { assertSeedanceDecoder, encodeSeedanceScene, type PlannedSceneInput } from '@/lib/provider/seedance-encoders';
-import { capabilityEvidenceApproved } from '@/lib/provider/seedance-capabilities';
+import type { ExecutionCapabilityManifest } from '@/lib/platform/execution-capabilities';
+import type { ExecutionAdmission } from '@/lib/video/execution-admission';
+import type { ScenePlan } from '@/lib/video/scene-planner';
+
+export interface SeedanceDispatchContract {
+  plan: ScenePlan;
+  capability: SeedanceCapabilityManifest;
+  execution: ExecutionCapabilityManifest;
+  admission: ExecutionAdmission;
+}
 
 const TRANSIENT_STATUS_CODES = new Set([408, 425, 429, 500, 502, 503, 504]);
 const MAX_RETRY_ATTEMPTS = 3;
@@ -280,22 +289,24 @@ export async function generateImageFromPrompt(
 }
 
 /** Capability-approved Seedance create boundary. Callers can only submit a stored planned scene. */
-export async function createSeedanceTask(scene: PlannedSceneInput, capability: SeedanceCapabilityManifest): Promise<{ taskId: string; requestId?: string }> {
+export async function createSeedanceTask(scene: PlannedSceneInput, dispatch: SeedanceDispatchContract): Promise<{ taskId: string; requestId?: string }> {
   const startedAt = Date.now();
   const { API_BASE, API_KEY } = getConfig();
+  const { capability, execution, admission, plan } = dispatch;
   if (!API_KEY) throw new BytePlusClientError('BytePlus credentials are not configured', { code: 'configuration' });
-  if (!capabilityEvidenceApproved(capability) || process.env.SEEDREEL_ALLOW_VERIFIED_PROVIDER_DISPATCH !== 'true') throw new BytePlusClientError('Seedance provider evidence is not approved', { code: 'configuration' });
+  if (!admission.admitted || execution.verificationStatus !== 'verified' || execution.revision !== plan.executionRevision || capability.revision !== plan.capabilityRevision || !plan.scenes.some((candidate) => candidate.sceneId === scene.sceneId) || !capabilityEvidenceApproved(capability) || process.env.SEEDREEL_ALLOW_VERIFIED_PROVIDER_DISPATCH !== 'true') throw new BytePlusClientError('Seedance dispatch admission is not approved', { code: 'configuration' });
   const encoded = encodeSeedanceScene(scene, capability);
-  const { data, requestId } = await requestWithRetry(`${API_BASE}/contents/generations/tasks`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${API_KEY}` }, body: JSON.stringify(encoded) }, { deadlineMs: capability.execution.perTaskDeadlineSeconds * 1000, startedAt });
+  const { data, requestId } = await requestWithRetry(`${API_BASE}/contents/generations/tasks`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${API_KEY}`, ...(scene.idempotencyKey ? { 'X-Idempotency-Key': scene.idempotencyKey } : {}) }, body: JSON.stringify(encoded) }, { deadlineMs: capability.execution.perTaskDeadlineSeconds * 1000, startedAt });
   const taskId = data.id || data.task_id;
   if (typeof taskId !== 'string' || !taskId || taskId.length > 256) throw new BytePlusClientError('BytePlus returned no video task ID', { requestId, elapsedMs: Date.now() - startedAt });
   return { taskId, requestId };
 }
 
 /** Capability-approved status boundary; decoder identity is checked before any provider call. */
-export async function pollSeedanceTask(taskId: string, capability: SeedanceCapabilityManifest): Promise<VideoGenerationResult> {
+export async function pollSeedanceTask(taskId: string, dispatch: SeedanceDispatchContract): Promise<VideoGenerationResult> {
+  const { capability, execution, admission, plan } = dispatch;
   assertSeedanceDecoder(capability);
-  if (!capabilityEvidenceApproved(capability) || process.env.SEEDREEL_ALLOW_VERIFIED_PROVIDER_DISPATCH !== 'true') throw new BytePlusClientError('Seedance provider evidence is not approved', { code: 'configuration' });
+  if (!admission.admitted || execution.verificationStatus !== 'verified' || execution.revision !== plan.executionRevision || capability.revision !== plan.capabilityRevision || !capabilityEvidenceApproved(capability) || process.env.SEEDREEL_ALLOW_VERIFIED_PROVIDER_DISPATCH !== 'true') throw new BytePlusClientError('Seedance dispatch admission is not approved', { code: 'configuration' });
   if (!/^[A-Za-z0-9._:-]{1,256}$/.test(taskId)) throw new BytePlusClientError('BytePlus task ID is invalid', { code: 'provider' });
   const startedAt = Date.now();
   const { API_BASE, API_KEY } = getConfig();

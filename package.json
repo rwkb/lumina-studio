@@ -13,7 +13,7 @@
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
     "test:assembly": "vitest run tests/assembly",
-    "test:browser": "playwright test tests/browser/contract.spec.ts",
+    "test:browser": "vitest run tests/browser && playwright test tests/browser/contract.spec.ts",
     "test:demo-no-network": "vitest run tests/integration/demo-no-network.test.ts",
     "verify:selection-traceability": "node scripts/verify-selection-traceability.mjs",
     "verify:iga-readiness": "node scripts/verify-iga-readiness.mjs"

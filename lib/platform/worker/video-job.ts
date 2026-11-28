@@ -58,9 +58,9 @@ function stage(job: JobRecord, name: StageRecord['stage'], status: StageRecord['
   return next;
 }
 
-async function persist(adapter: PlatformAdapter, job: JobRecord): Promise<void> {
+async function persist(adapter: PlatformAdapter, job: JobRecord, condition?: { planHash?: string; sceneId?: string; leaseOwner?: string; leaseExpiresAt?: string }): Promise<void> {
   job.updatedAt = now();
-  if (adapter.updateJob) await adapter.updateJob(job);
+  if (adapter.updateJob) await adapter.updateJob(job, condition);
 }
 
 function safeVideo(
@@ -285,6 +285,10 @@ export async function runSeedReelVideoJob(
     const capability = configured ? (input.capability || (await loadSeedanceCapabilities()).manifest) : undefined;
     const execution = configured ? (await loadExecutionCapabilities()).manifest : undefined;
     if (configured && (!capability || capability.revision !== input.plan?.capabilityRevision || !execution || execution.revision !== input.executionRevision || execution.revision !== job.plan?.executionRevision)) throw new Error('capability_revision_mismatch');
+    const dispatch = configured && capability && execution && input.admission?.admitted && input.plan
+      ? { plan: { ...input.plan, executionRevision: execution.revision }, capability, execution, admission: input.admission }
+      : undefined;
+    if (configured && !dispatch) throw new Error('provider_capability_unverified');
     const invalidRunningScenes = configured && job.plan ? job.plan.scenes.filter((scene) => scene.status === 'running' && (!scene.taskId || (scene.leaseExpiresAt && Date.parse(scene.leaseExpiresAt) <= Date.now()))) : [];
     invalidRunningScenes.forEach((scene) => {
       if (scene.taskId) {
@@ -303,9 +307,11 @@ export async function runSeedReelVideoJob(
     const claimedScenes: typeof pendingScenes = [];
     for (const scene of pendingScenes) {
       if (claimedScenes.length >= claimLimit) break;
-      const claimed = await adapter.claimScene?.({ jobId: job.jobId, sceneId: scene.sceneId, leaseOwner, leaseExpiresAt, idempotencyKey: `${job.idempotencyKey}:${scene.sceneId}:${leaseOwner}` });
+      const providerIdempotencyKey = `${job.idempotencyKey}:${scene.sceneId}`;
+      const claimed = await adapter.claimScene?.({ jobId: job.jobId, sceneId: scene.sceneId, leaseOwner, leaseExpiresAt, idempotencyKey: providerIdempotencyKey });
       if (!claimed) continue;
       scene.status = 'running';
+      scene.providerIdempotencyKey = providerIdempotencyKey;
       scene.leaseOwner = leaseOwner;
       scene.leaseExpiresAt = leaseExpiresAt;
       claimedScenes.push(scene);
@@ -318,7 +324,7 @@ export async function runSeedReelVideoJob(
       await persist(adapter, job);
       return job;
     }
-    const executionPlan = input.plan && batchScenes && configured ? { ...input.plan, scenes: input.plan.scenes.filter((scene) => batchScenes.some((candidate) => candidate.sceneId === scene.sceneId)) } : input.plan;
+    const executionPlan = input.plan && batchScenes && configured ? { ...input.plan, executionRevision: execution?.revision, scenes: input.plan.scenes.filter((scene) => batchScenes.some((candidate) => candidate.sceneId === scene.sceneId)).map((scene) => ({ ...scene, providerIdempotencyKey: job.plan?.scenes.find((candidate) => candidate.sceneId === scene.sceneId)?.providerIdempotencyKey })) } : input.plan;
     const generated = await generateVideos(resolvedInput.keyframes, resolvedInput.product, input.script, {
       duration,
       resolution,
@@ -328,16 +334,23 @@ export async function runSeedReelVideoJob(
       totalDeadlineMs: 140_000,
       plan: executionPlan,
       capability,
+      execution,
+      admission: input.admission,
+      dispatch,
+      minCreateIntervalMs: configured && capability ? Math.ceil(60_000 / capability.execution.maxCreatesPerMinute) : undefined,
+      isLeaseValid: () => claimedScenes.every((scene) => scene.leaseOwner === leaseOwner && Boolean(scene.leaseExpiresAt) && Date.parse(scene.leaseExpiresAt as string) > Date.now()),
       resumeTaskIds,
       onTaskCreated: async (sceneId, taskId) => {
         const scene = job.plan?.scenes.find((item) => item.sceneId === sceneId);
-        if (scene && scene.leaseOwner === leaseOwner) { scene.status = 'running'; scene.taskId = taskId; scene.leaseExpiresAt = leaseExpiresAt; }
+        if (!scene || scene.leaseOwner !== leaseOwner || !scene.leaseExpiresAt || Date.parse(scene.leaseExpiresAt) <= Date.now()) throw new Error('execution_lease_lost');
+        scene.status = 'running'; scene.taskId = taskId; scene.leaseExpiresAt = leaseExpiresAt;
         job.checkpoint = { nextSceneIndex: job.plan?.scenes.findIndex((item) => item.sceneId === sceneId) || 0, revision: job.plan?.planHash || '' };
-        await persist(adapter, job);
+        await persist(adapter, job, { planHash: job.plan?.planHash, sceneId, leaseOwner, leaseExpiresAt });
       },
       onVideo: async (video) => {
         const scene = job.plan?.scenes.find((item) => item.sceneId === video.id);
-        if (scene && scene.leaseOwner === leaseOwner) { scene.status = 'running'; scene.taskId = video.taskId; }
+        if (!scene || scene.leaseOwner !== leaseOwner || !scene.leaseExpiresAt || Date.parse(scene.leaseExpiresAt) <= Date.now()) throw new Error('execution_lease_lost');
+        scene.status = 'running'; scene.taskId = video.taskId;
         stage(job, 'video', 'running', {
           source: sourceFor(adapter),
           taskId: video.taskId,
@@ -345,11 +358,13 @@ export async function runSeedReelVideoJob(
           elapsedMs: video.elapsedMs,
           retryCount: video.status === 'success' ? 0 : 1,
         });
-        await persist(adapter, job);
+        await persist(adapter, job, { planHash: job.plan?.planHash, sceneId: video.id, leaseOwner, leaseExpiresAt });
       },
       onVideoError: async (video) => {
         const scene = job.plan?.scenes.find((item) => item.sceneId === video.id);
-        if (scene && scene.leaseOwner === leaseOwner) { scene.status = 'failed'; scene.taskId = video.taskId; scene.leaseOwner = undefined; scene.error = { code: 'scene_failed', message: video.error || 'Video scene failed' }; }
+        if (!scene || scene.leaseOwner !== leaseOwner || !scene.leaseExpiresAt || Date.parse(scene.leaseExpiresAt) <= Date.now()) throw new Error('execution_lease_lost');
+        const sceneLeaseExpiresAt = scene.leaseExpiresAt;
+        scene.status = 'failed'; scene.taskId = video.taskId; scene.error = { code: 'scene_failed', message: video.error || 'Video scene failed' };
         stage(job, 'video', 'failed', {
           source: sourceFor(adapter),
           taskId: video.taskId,
@@ -360,6 +375,8 @@ export async function runSeedReelVideoJob(
           artifactIds: [...artifactIds],
         });
         sceneErrors.push(`${video.id}: ${video.error || 'Video scene failed'}`);
+        await persist(adapter, job, { planHash: job.plan?.planHash, sceneId: video.id, leaseOwner, leaseExpiresAt: sceneLeaseExpiresAt });
+        scene.leaseOwner = undefined; scene.leaseExpiresAt = undefined;
         await persist(adapter, job);
       },
     });
@@ -375,10 +392,11 @@ export async function runSeedReelVideoJob(
         continue;
       }
       const claimedScene = job.plan?.scenes.find((item) => item.sceneId === video.id);
-      if (configured && claimedScene?.leaseOwner !== leaseOwner) {
+      if (configured && (!claimedScene || claimedScene.leaseOwner !== leaseOwner || !claimedScene.leaseExpiresAt || Date.parse(claimedScene.leaseExpiresAt) <= Date.now())) {
         sceneErrors.push(`${video.id}: Scene lease is no longer owned`);
         continue;
       }
+      const publicationLeaseExpiresAt = claimedScene?.leaseExpiresAt;
       const providerHosts = capability?.output.hostAllowlist || [];
       const published = await publishProviderVideo(adapter, job, video, providerHosts);
       artifactIds.push(published.artifactId);
@@ -391,10 +409,11 @@ export async function runSeedReelVideoJob(
           posterErrors.push(`${video.id}: Poster artifact publication unavailable`);
         }
       }
+      if (configured && (!claimedScene || claimedScene.leaseOwner !== leaseOwner || !claimedScene.leaseExpiresAt || Date.parse(claimedScene.leaseExpiresAt) <= Date.now())) throw new Error('execution_lease_lost');
       playbackVideos.push({ ...video, videoUrl: published.videoUrl, posterUrl: poster?.url || video.posterUrl });
       resultVideos.push(safeVideo(video, published.videoUrl, published.artifactId, configured, poster?.url || '', poster?.artifactId));
       const sceneRecord = job.plan?.scenes.find((item) => item.sceneId === video.id);
-      if (sceneRecord) { sceneRecord.status = 'succeeded'; sceneRecord.artifactId = published.artifactId; sceneRecord.leaseExpiresAt = undefined; sceneRecord.leaseOwner = undefined; }
+      if (sceneRecord) { sceneRecord.status = 'succeeded'; sceneRecord.artifactId = published.artifactId; }
       stage(job, 'video', 'running', {
         source: sourceFor(adapter),
         taskId: video.taskId,
@@ -402,7 +421,30 @@ export async function runSeedReelVideoJob(
         elapsedMs: video.elapsedMs,
         artifactIds: [...artifactIds],
       });
-      await persist(adapter, job);
+      await persist(adapter, job, configured ? { planHash: job.plan?.planHash, sceneId: video.id, leaseOwner, leaseExpiresAt: publicationLeaseExpiresAt } : undefined);
+      if (sceneRecord) { sceneRecord.leaseExpiresAt = undefined; sceneRecord.leaseOwner = undefined; await persist(adapter, job); }
+    }
+
+    if (configured && job.plan) {
+      for (const scene of job.plan.scenes) {
+        if (scene.status !== 'succeeded' || playbackVideos.some((video) => video.id === scene.sceneId)) continue;
+        const keyframe = resolvedInput.keyframes.find((item) => item.id === scene.sourceKeyframeId);
+        const artifact = scene.artifactId ? job.artifacts.find((item) => item.artifactId === scene.artifactId && item.status === 'ready' && item.kind === 'video' && item.jobId === job.jobId) : undefined;
+        const delivery = artifact ? await adapter.getArtifact(artifact.artifactId, job.requestId) : null;
+        if (!keyframe || !artifact || !delivery?.downloadUrl || !isArtifactUrlAllowed(delivery.downloadUrl, adapter.config)) {
+          sceneErrors.push(`${scene.sceneId}: Completed scene artifact is unavailable`);
+          continue;
+        }
+        const previous: GeneratedVideo = { id: scene.sceneId, videoUrl: delivery.downloadUrl, posterUrl: '', title: `${resolvedInput.product.name} | ${keyframe.label}`, platform: resolvedInput.product.platform, caption: input.script.caption, hashtags: input.script.hashtags, createdAt: job.updatedAt, source: 'byteplus', status: 'success', taskId: scene.taskId };
+        playbackVideos.push(previous);
+        resultVideos.push(safeVideo(previous, delivery.downloadUrl, artifact.artifactId, true));
+      }
+    }
+
+    if (configured && job.plan) {
+      const order = new Map(job.plan.scenes.map((scene, index) => [scene.sceneId, index]));
+      playbackVideos.sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+      resultVideos.sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER));
     }
 
     stage(job, 'video', sceneErrors.length > 0 ? 'partial' : 'succeeded', {
@@ -500,6 +542,7 @@ export async function runSeedReelVideoJob(
     await persist(adapter, job);
     return job;
   } catch (error) {
+    if (error instanceof Error && (error.message === 'execution_lease_lost' || error.message === 'Job revision is stale' || error.message === 'Scene lease is stale')) return job;
     job.status = 'failed';
     job.error = { code: 'worker_failed', message: error instanceof Error ? error.message : 'Video generation worker failed' };
     const failedStage = job.stages.find((item) => item.stage === 'video' && item.status === 'failed');

@@ -12,6 +12,7 @@ export interface PlannedScene {
   startSeconds: number;
   endSeconds: number;
   transition: { type: 'xfade'; durationSeconds: 0.25 };
+  providerIdempotencyKey?: string;
 }
 export interface ScenePlan {
   planId: string;
@@ -21,6 +22,7 @@ export interface ScenePlan {
   scenes: PlannedScene[];
   output: { aspectRatio: string; width: number; height: number; providerResolution: string };
   capabilityRevision: string;
+  executionRevision?: string;
   contractVersion: string;
 }
 export interface ScenePlannerInput {

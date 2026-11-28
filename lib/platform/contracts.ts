@@ -32,6 +32,8 @@ export interface SceneResult {
   endSeconds?: number;
   artifactId?: string;
   taskId?: string;
+  /** Stable provider-create key retained across lease recovery and process crashes. */
+  providerIdempotencyKey?: string;
   leaseExpiresAt?: string;
   leaseOwner?: string;
   error?: PublicError;

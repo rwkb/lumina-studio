@@ -48,7 +48,12 @@ export interface PlatformAdapter {
   getJob(jobId: string, requestId: string): Promise<JobEnvelope | null>;
   createOrResumeJob(input: CreateJobInput): Promise<JobEnvelope>;
   dispatchJob?(input: DispatchJobInput): Promise<void>;
-  updateJob?(job: JobRecord): Promise<void>;
+  updateJob?(job: JobRecord, condition?: {
+    planHash?: string;
+    sceneId?: string;
+    leaseOwner?: string;
+    leaseExpiresAt?: string;
+  }): Promise<void>;
   /** Atomically leases a pending scene before any provider task is created. */
   claimScene?(input: { jobId: string; sceneId: string; leaseOwner: string; leaseExpiresAt: string; idempotencyKey: string }): Promise<boolean>;
   /**

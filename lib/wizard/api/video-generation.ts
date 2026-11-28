@@ -1,6 +1,8 @@
 /** Video generation through BytePlus Seedance with explicit fallback metadata. */
 
-import { BytePlusClientError, createSeedanceTask, pollSeedanceTask } from '@/lib/api/byteplus-client';
+import { BytePlusClientError, createSeedanceTask, pollSeedanceTask, type SeedanceDispatchContract } from '@/lib/api/byteplus-client';
+import type { ExecutionCapabilityManifest } from '@/lib/platform/execution-capabilities';
+import type { ExecutionAdmission } from '@/lib/video/execution-admission';
 import type { SeedanceCapabilityManifest } from '@/lib/provider/seedance-capabilities';
 import type { ScenePlan } from '@/lib/video/scene-planner';
 import type { GeneratedVideo, Keyframe, ProductDraft, VideoScript } from '../types';
@@ -23,6 +25,11 @@ interface VideoGenerationOptions {
   resumeTaskIds?: Record<string, string>;
   plan?: ScenePlan;
   capability?: SeedanceCapabilityManifest;
+  execution?: ExecutionCapabilityManifest;
+  admission?: ExecutionAdmission;
+  dispatch?: SeedanceDispatchContract;
+  minCreateIntervalMs?: number;
+  isLeaseValid?: () => boolean;
 }
 
 function publicError(error: unknown): string {
@@ -44,6 +51,10 @@ function errorMetadata(error: unknown): { requestId?: string; taskId?: string; e
     };
   }
   return {};
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function fallbackVideo(
@@ -86,14 +97,18 @@ export async function generateVideos(
   if (demoMode) {
     return buildDemoResult(selection, product, { platformMode: options?.platformMode || 'demo' }).videos;
   }
-  if (!options?.plan || !options.capability) throw new Error('provider_capability_unverified');
+  if (!options?.plan || !options.dispatch || options.dispatch.plan.planHash !== options.plan.planHash || !options.dispatch.admission.admitted || options.dispatch.execution.revision !== options.plan.executionRevision || options.dispatch.capability.revision !== options.plan.capabilityRevision) throw new Error('provider_capability_unverified');
+  const dispatch = options.dispatch;
   const videos: GeneratedVideo[] = [];
   const appendVideo = async (video: GeneratedVideo, index = videos.length) => {
     videos.push(video);
     await options?.onVideo?.(video, index);
   };
   const plannedScenes = options.plan.scenes;
+  let lastCreateAt = 0;
+  const deadlineAt = Date.now() + Math.max(1_000, options.totalDeadlineMs || 140_000);
   for (let index = 0; index < plannedScenes.length; index += 1) {
+    if (Date.now() >= deadlineAt || options.isLeaseValid && !options.isLeaseValid()) throw new Error('execution_lease_lost');
     const planned = plannedScenes[index];
     const keyframe = keyframes.find((item) => item.id === planned.sourceKeyframeId);
     if (!keyframe) throw new Error('selection_unavailable');
@@ -109,9 +124,15 @@ export async function generateVideos(
         next: index < plannedScenes.length - 1 ? plannedScenes[index + 1].sourceKeyframeId : 'closing frame',
       });
       const existingTaskId = options.resumeTaskIds?.[planned.sceneId];
-      const created = existingTaskId ? { taskId: existingTaskId } : await createSeedanceTask({ sceneId: planned.sceneId, sourceKeyframeId: planned.sourceKeyframeId, requestedDurationSeconds: planned.requestedDurationSeconds, prompt, imageUrl: keyframe.imageUrl, output: options.plan.output }, options.capability);
-      if (!existingTaskId) await options.onTaskCreated?.(planned.sceneId, created.taskId, index);
-      const generated = await pollSeedanceTask(created.taskId, options.capability);
+      if (Date.now() >= deadlineAt || options.isLeaseValid && !options.isLeaseValid()) throw new Error('execution_lease_lost');
+      if (!existingTaskId && options.minCreateIntervalMs && lastCreateAt > 0) {
+        await wait(Math.max(0, options.minCreateIntervalMs - (Date.now() - lastCreateAt)));
+      }
+      const sceneInput = { sceneId: planned.sceneId, sourceKeyframeId: planned.sourceKeyframeId, requestedDurationSeconds: planned.requestedDurationSeconds, prompt, imageUrl: keyframe.imageUrl, output: options.plan.output, idempotencyKey: planned.providerIdempotencyKey };
+      const created = existingTaskId ? { taskId: existingTaskId } : await createSeedanceTask(sceneInput, dispatch);
+      if (!existingTaskId) { lastCreateAt = Date.now(); await options.onTaskCreated?.(planned.sceneId, created.taskId, index); }
+      const generated = await pollSeedanceTask(created.taskId, dispatch);
+      if (options.isLeaseValid && !options.isLeaseValid()) throw new Error('execution_lease_lost');
       const video: GeneratedVideo = { id: planned.sceneId, videoUrl: generated.videoUrl, posterUrl: keyframe.imageUrl, title: `${product.name} | ${keyframe.label}`, platform: product.platform, caption: script.caption, hashtags: script.hashtags, createdAt: new Date().toISOString(), source: 'byteplus', status: 'success', taskId: generated.taskId, requestId: generated.requestId || created.requestId, elapsedMs: generated.elapsedMs };
       await appendVideo(video, index);
     } catch (error) {

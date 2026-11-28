@@ -46,6 +46,7 @@ export async function POST(request: NextRequest) {
       if (!planned.ok) return publicErrorResponse(requestId, startedAt, planned.code, planned.reason, planned.code === 'provider_capability_unverified' ? 503 : 422, config.mode);
       const admission = admitExecution(planned.plan, provider.manifest, execution.manifest);
       if (!admission.admitted) return publicErrorResponse(requestId, startedAt, admission.code || 'selection_unavailable', admission.reason || 'The selected video is unavailable.', 422, config.mode);
+      planned.plan.executionRevision = execution.manifest.revision;
       const adapter = getPlatformAdapter(config);
       if (!adapter.dispatchJob) return publicErrorResponse(requestId, startedAt, 'provider_capability_unverified', 'Configured asynchronous video dispatch is unavailable.', 503, config.mode);
       const boundedSourceArtifactId = sourceArtifactId;
