@@ -9,9 +9,11 @@ import type { PlatformAdapter } from '../adapters';
 import type { ArtifactRecord, JobRecord, JobVideoResult, StageRecord, SelectionSnapshot } from '../contracts';
 import type { ScenePlan } from '@/lib/video/scene-planner';
 import type { ExecutionAdmission } from '@/lib/video/execution-admission';
+import { admitExecution } from '@/lib/video/execution-admission';
 import type { SeedanceCapabilityManifest } from '@/lib/provider/seedance-capabilities';
 import { loadSeedanceCapabilities } from '@/lib/provider/seedance-capabilities';
 import { loadExecutionCapabilities } from '@/lib/platform/execution-capabilities';
+import { readBoundedBytes } from '@/lib/platform/http';
 
 
 const MAX_PROVIDER_BYTES = 250 * 1024 * 1024;
@@ -181,7 +183,14 @@ async function providerResponse(url: string, expected: 'video' | 'poster', hostA
   if (expected === 'poster' && !contentType.startsWith('image/')) throw new Error('Provider poster media type is invalid');
   const declared = Number(response.headers.get('content-length') || 0);
   if (response.headers.has('content-length') && (declared < 1 || declared > MAX_PROVIDER_BYTES)) throw new Error('Provider media exceeded the artifact limit');
-  return response;
+  let bytes: Uint8Array;
+  try {
+    bytes = await readBoundedBytes(response.body, MAX_PROVIDER_BYTES);
+  } catch (error) {
+    if (error instanceof Error && error.message === 'bounded_read_exceeded') throw new Error('Provider media exceeded the artifact limit');
+    throw error;
+  }
+  return new Response(bytes, { status: response.status, headers: response.headers });
 }
 
 async function publishProviderVideo(
@@ -260,7 +269,7 @@ export async function runSeedReelVideoJob(
   const startedAt = Date.now();
   const configured = adapter.config.mode === 'byteplus';
   const artifactIds: string[] = [];
-  if (configured && (!input.plan || !input.admission?.admitted || input.plan.capabilityRevision !== input.capabilityRevision)) {
+  if (configured && (!input.plan || input.plan.capabilityRevision !== input.capabilityRevision)) {
     job.status = 'failed';
     job.error = { code: 'provider_capability_unverified', message: 'Configured video execution requires a verified immutable plan.' };
     await persist(adapter, job);
@@ -285,10 +294,11 @@ export async function runSeedReelVideoJob(
     const capability = configured ? (input.capability || (await loadSeedanceCapabilities()).manifest) : undefined;
     const execution = configured ? (await loadExecutionCapabilities()).manifest : undefined;
     if (configured && (!capability || capability.revision !== input.plan?.capabilityRevision || !execution || execution.revision !== input.executionRevision || execution.revision !== job.plan?.executionRevision)) throw new Error('capability_revision_mismatch');
-    const dispatch = configured && capability && execution && input.admission?.admitted && input.plan
-      ? { plan: { ...input.plan, executionRevision: execution.revision }, capability, execution, admission: input.admission }
+    const admission = configured && capability && execution && input.plan ? admitExecution({ ...input.plan, executionRevision: execution.revision }, capability, execution) : undefined;
+    const dispatch = configured && capability && execution && admission?.admitted && input.plan
+      ? { plan: { ...input.plan, executionRevision: execution.revision }, capability, execution, admission }
       : undefined;
-    if (configured && !dispatch) throw new Error('provider_capability_unverified');
+    if (configured && !dispatch) throw new Error(admission?.reason || 'provider_capability_unverified');
     const invalidRunningScenes = configured && job.plan ? job.plan.scenes.filter((scene) => scene.status === 'running' && (!scene.taskId || (scene.leaseExpiresAt && Date.parse(scene.leaseExpiresAt) <= Date.now()))) : [];
     invalidRunningScenes.forEach((scene) => {
       if (scene.taskId) {
@@ -303,7 +313,7 @@ export async function runSeedReelVideoJob(
     const pendingScenes = configured && job.plan ? job.plan.scenes.filter((scene) => scene.status === 'pending') : [];
     const leaseOwner = crypto.randomUUID();
     const leaseExpiresAt = new Date(Date.now() + 120_000).toISOString();
-    const claimLimit = Math.max(1, input.admission?.concurrency || 1);
+    const claimLimit = Math.max(1, admission?.concurrency || 1);
     const claimedScenes: typeof pendingScenes = [];
     for (const scene of pendingScenes) {
       if (claimedScenes.length >= claimLimit) break;
@@ -331,13 +341,19 @@ export async function runSeedReelVideoJob(
       demoMode: !configured,
       failClosed: configured,
       continueOnError: configured,
-      totalDeadlineMs: 140_000,
+      totalDeadlineMs: configured && execution ? execution.workerDeadlineSeconds * 1000 : 140_000,
       plan: executionPlan,
       capability,
       execution,
-      admission: input.admission,
+      admission,
       dispatch,
       minCreateIntervalMs: configured && capability ? Math.ceil(60_000 / capability.execution.maxCreatesPerMinute) : undefined,
+      nextCreateAt: configured && job.nextCreateAt ? Date.parse(job.nextCreateAt) : undefined,
+      onCreateScheduled: async (nextCreateAt) => {
+        if (!configured) return;
+        job.nextCreateAt = new Date(nextCreateAt).toISOString();
+        await persist(adapter, job);
+      },
       isLeaseValid: () => claimedScenes.every((scene) => scene.leaseOwner === leaseOwner && Boolean(scene.leaseExpiresAt) && Date.parse(scene.leaseExpiresAt as string) > Date.now()),
       resumeTaskIds,
       onTaskCreated: async (sceneId, taskId) => {
@@ -472,7 +488,7 @@ export async function runSeedReelVideoJob(
         requestId: job.requestId,
         deadlineMs: 30_000,
         publishable: configured,
-        assemblyPlan: input.plan ? { planHash: input.plan.planHash, targetDurationSeconds: input.plan.targetDurationSeconds, frameRate: capability?.frameRate || 30, width: input.plan.output.width, height: input.plan.output.height, transitionSeconds: 0.25, scenes: input.plan.scenes.map((scene) => ({ sceneId: scene.sceneId, path: playbackVideos.find((video) => video.id === scene.sceneId)?.videoUrl || '', trimStartSeconds: 0, trimEndSeconds: scene.trimSeconds, startSeconds: scene.startSeconds, endSeconds: scene.endSeconds })) } : undefined,
+        assemblyPlan: input.plan ? { planHash: input.plan.planHash, targetDurationSeconds: input.plan.targetDurationSeconds, frameRate: capability?.frameRate || 30, width: input.plan.output.width, height: input.plan.output.height, codec: 'h264', pixelFormat: 'yuv420p', transitionSeconds: 0.25, scenes: input.plan.scenes.map((scene) => ({ sceneId: scene.sceneId, path: playbackVideos.find((video) => video.id === scene.sceneId)?.videoUrl || '', trimStartSeconds: 0, trimEndSeconds: scene.trimSeconds || 0, startSeconds: scene.startSeconds || 0, endSeconds: scene.endSeconds || 0 })) } : undefined,
         mediaHostAllowlist: configured && adapter.config.artifactDeliveryBaseUrl
           ? [new URL(adapter.config.artifactDeliveryBaseUrl).hostname]
           : [],

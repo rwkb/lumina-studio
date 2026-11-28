@@ -10,9 +10,40 @@ export class BoundedBodyError extends Error {
 
 export function isBoundedBodyError(error: unknown): error is BoundedBodyError { return error instanceof BoundedBodyError; }
 
+export async function readBoundedBytes(stream: ReadableStream<Uint8Array> | null, maxBytes: number): Promise<Uint8Array> {
+  if (!stream) return new Uint8Array();
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const result = await reader.read();
+      if (result.done) break;
+      const chunk = result.value;
+      total += chunk.byteLength;
+      if (total > maxBytes) throw new Error('bounded_read_exceeded');
+      chunks.push(chunk);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
+
 export async function readBoundedJson(request: Request): Promise<Record<string, unknown>> {
-  const bytes = await request.arrayBuffer();
-  if (bytes.byteLength > MAX_PLATFORM_BODY_BYTES) throw new BoundedBodyError('Request body is too large');
+  let bytes: Uint8Array;
+  try {
+    bytes = await readBoundedBytes(request.body, MAX_PLATFORM_BODY_BYTES);
+  } catch (error) {
+    if (error instanceof Error && error.message === 'bounded_read_exceeded') throw new BoundedBodyError('Request body is too large');
+    throw error;
+  }
   let value: unknown;
   try { value = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new BoundedBodyError('Request body must be valid JSON'); }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BoundedBodyError('Request body must be an object');

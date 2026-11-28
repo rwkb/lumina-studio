@@ -4,6 +4,7 @@ import net from 'node:net';
 import type { PlatformAdapter, CreateArtifactInput } from './adapters';
 import type { ArtifactDelivery, ArtifactRecord } from './contracts';
 import { isArtifactUrlAllowed } from './artifact-url-policy';
+import { readBoundedBytes } from './http';
 
 export const MAX_SOURCE_IMAGE_BYTES = 10 * 1024 * 1024;
 
@@ -97,8 +98,14 @@ export async function fetchTrustedImage(
   if (response.headers.has('content-length') && (declared < 1 || declared > maxBytes)) {
     throw new MediaArtifactError('too_large', 'Image exceeded the artifact limit');
   }
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength < 1 || bytes.byteLength > maxBytes) throw new MediaArtifactError('too_large', 'Image exceeded the artifact limit');
+  let bytes: Uint8Array;
+  try {
+    bytes = await readBoundedBytes(response.body, maxBytes);
+  } catch (error) {
+    if (error instanceof Error && error.message === 'bounded_read_exceeded') throw new MediaArtifactError('too_large', 'Image exceeded the artifact limit');
+    throw new MediaArtifactError('download_failed', 'Image could not be downloaded.');
+  }
+  if (bytes.byteLength < 1) throw new MediaArtifactError('too_large', 'Image exceeded the artifact limit');
   const attestation = attestImageBytes(bytes, contentType);
   return { bytes, contentType: attestation.observedContentType, attestation };
 }

@@ -13,6 +13,7 @@ import { isCurrentArtifactUrl } from '../media-url';
 import type { GeneratedVideo, GenerationSource, GenerationStatus } from '../types';
 import type { AssemblyPlan } from '@/lib/video/assembly-plan';
 import { buildXfadeFilter, isWithinDurationTolerance, durationTolerance } from '@/lib/video/assembly-plan';
+import { readBoundedBytes } from '@/lib/platform/http';
 
 
 const execFileAsync = promisify(execFile);
@@ -70,21 +71,21 @@ async function fallbackFile(): Promise<string | null> {
   return containedFile(path.join(process.cwd(), 'public', 'fallbacks'), 'sample-video.mp4');
 }
 
-interface MediaProbe { format: string; codec?: string; width?: number; height?: number; frameRate?: number; duration?: number; }
+interface MediaProbe { format: string; codec?: string; pixelFormat?: string; width?: number; height?: number; frameRate?: number; duration?: number; }
 
 async function probeMp4(file: string, deadlineAt: number): Promise<MediaProbe | null> {
   const ffprobe = process.env.FFPROBE_PATH;
   if (!ffprobe || deadlineAt - Date.now() < 500) return null;
   try {
     const { stdout } = await execFileAsync(ffprobe, ['-v', 'error', '-show_entries', 'format=format_name,duration:stream=codec_type,codec_name,width,height,r_frame_rate', '-of', 'json', file], { timeout: Math.min(deadlineAt - Date.now(), 10_000), windowsHide: true });
-    const parsed = JSON.parse(String(stdout)) as { format?: { format_name?: string; duration?: string }; streams?: Array<{ codec_type?: string; codec_name?: string; width?: number; height?: number; r_frame_rate?: string }> };
+    const parsed = JSON.parse(String(stdout)) as { format?: { format_name?: string; duration?: string }; streams?: Array<{ codec_type?: string; codec_name?: string; pix_fmt?: string; width?: number; height?: number; r_frame_rate?: string }> };
     const formats = (parsed.format?.format_name || '').split(',');
     const video = parsed.streams?.find((stream) => stream.codec_type === 'video');
     if (!formats.includes('mp4') || !video?.codec_name || !video.width || !video.height) return null;
     const [numerator, denominator] = String(video.r_frame_rate || '').split('/').map(Number);
     const frameRate = denominator ? numerator / denominator : numerator;
     const duration = Number(parsed.format?.duration);
-    return { format: 'mp4', codec: video.codec_name, width: video.width, height: video.height, ...(Number.isFinite(frameRate) && frameRate > 0 ? { frameRate } : {}), ...(Number.isFinite(duration) ? { duration } : {}) };
+    return { format: 'mp4', codec: video.codec_name, pixelFormat: video.pix_fmt, width: video.width, height: video.height, ...(Number.isFinite(frameRate) && frameRate > 0 ? { frameRate } : {}), ...(Number.isFinite(duration) ? { duration } : {}) };
   } catch {
     return null;
   }
@@ -140,8 +141,11 @@ async function resolveInput(url: string, deadlineAt: number, temps: string[], me
   const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   const declared = Number(response.headers.get('content-length') || 0);
   if (contentType !== 'video/mp4' || (response.headers.has('content-length') && (declared < 1 || declared > MAX_BYTES))) return null;
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.byteLength < 1 || bytes.byteLength > MAX_BYTES) return null;
+  const bytes = Buffer.from(await readBoundedBytes(response.body, MAX_BYTES).catch((error: unknown) => {
+    if (error instanceof Error && error.message === 'bounded_read_exceeded') return Promise.reject(new Error('Media exceeded the artifact limit'));
+    return Promise.reject(error);
+  }));
+  if (bytes.byteLength < 1) return null;
   const directory = await mkdtemp(path.join(os.tmpdir(), 'seedreel-in-'));
   const file = path.join(directory, `${randomBytes(8).toString('hex')}.mp4`);
   await writeFile(file, bytes);
@@ -198,7 +202,7 @@ export async function assembleVideos(
         const probe = await probeMp4(resolved[index].input, deadlineAt);
         const duration = probe?.duration ?? await probeDuration(resolved[index].input, deadlineAt);
         const frameRate = probe?.frameRate ?? await probeFrameRate(resolved[index].input, deadlineAt);
-        if (!probe?.codec || duration === undefined || frameRate === undefined || Math.abs(frameRate - options.assemblyPlan.frameRate) > 0.01 || (options.assemblyPlan.width !== undefined && probe.width !== options.assemblyPlan.width) || (options.assemblyPlan.height !== undefined && probe.height !== options.assemblyPlan.height) || (options.assemblyPlan.codec !== undefined && probe.codec !== options.assemblyPlan.codec)) return finish(options?.publishable ? null : trustedClip, 'A stored-plan scene failed media measurement.');
+        if (!probe?.codec || duration === undefined || frameRate === undefined || Math.abs(frameRate - options.assemblyPlan.frameRate) > 0.01 || (options.assemblyPlan.width !== undefined && probe.width !== options.assemblyPlan.width) || (options.assemblyPlan.height !== undefined && probe.height !== options.assemblyPlan.height)) return finish(options?.publishable ? null : trustedClip, 'A stored-plan scene failed media measurement.');
         const scene = options.assemblyPlan.scenes[index];
         if (scene) sceneDurations[scene.sceneId] = duration;
       }
@@ -217,7 +221,7 @@ export async function assembleVideos(
     const filter = options?.assemblyPlan
       ? buildXfadeFilter(options.assemblyPlan)
       : `${resolved.map((_, index) => `[${index}:v:0]`).join('')}concat=n=${resolved.length}:v=1:a=0[v]`;
-    await execFileAsync(ffmpeg, ['-y', ...resolved.flatMap((item) => ['-i', item.input]), '-filter_complex', filter, '-map', options?.assemblyPlan ? '[vout]' : '[v]', '-movflags', '+faststart', output], {
+    await execFileAsync(ffmpeg, ['-y', ...resolved.flatMap((item) => ['-i', item.input]), '-filter_complex', filter, '-map', options?.assemblyPlan ? '[vout]' : '[v]', ...(options?.assemblyPlan ? ['-c:v', 'libx264', '-pix_fmt', options.assemblyPlan.pixelFormat, '-r', options.assemblyPlan.frameRate.toString()] : []), '-movflags', '+faststart', output], {
       timeout: Math.max(1_000, deadlineAt - Date.now()),
       windowsHide: true,
     });
@@ -225,7 +229,7 @@ export async function assembleVideos(
     if (options?.assemblyPlan) {
       const outputProbe = await probeMp4(output, deadlineAt);
       const outputFrameRate = outputProbe?.frameRate;
-      if (!outputProbe?.codec || outputFrameRate === undefined || Math.abs(outputFrameRate - options.assemblyPlan.frameRate) > 0.01 || (options.assemblyPlan.width !== undefined && outputProbe.width !== options.assemblyPlan.width) || (options.assemblyPlan.height !== undefined && outputProbe.height !== options.assemblyPlan.height) || (options.assemblyPlan.codec !== undefined && outputProbe.codec !== options.assemblyPlan.codec)) return finish(options?.publishable ? null : trustedClip, 'Assembled media does not satisfy the stored media contract.');
+      if (!outputProbe?.codec || outputProbe.codec !== options.assemblyPlan.codec || outputProbe.pixelFormat !== options.assemblyPlan.pixelFormat || outputFrameRate === undefined || Math.abs(outputFrameRate - options.assemblyPlan.frameRate) > 0.01 || (options.assemblyPlan.width !== undefined && outputProbe.width !== options.assemblyPlan.width) || (options.assemblyPlan.height !== undefined && outputProbe.height !== options.assemblyPlan.height)) return finish(options?.publishable ? null : trustedClip, 'Assembled media does not satisfy the stored media contract.');
     }
     const actualDurationSeconds = await probeDuration(output, deadlineAt);
     if (options?.assemblyPlan && (actualDurationSeconds === undefined || !isWithinDurationTolerance(actualDurationSeconds, options.assemblyPlan.targetDurationSeconds, options.assemblyPlan.frameRate))) return finish(options?.publishable ? null : trustedClip, 'Assembled media is outside the stored-plan duration tolerance.');

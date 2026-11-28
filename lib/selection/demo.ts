@@ -60,7 +60,7 @@ function normalizedInput(selection: Selection, product: Pick<ProductDraft, 'name
 }
 
 function fitEnglishVoiceover(text: string, max: number): string {
-  const words = text.split(/\\s+/u).filter(Boolean);
+  const words = text.split(/\s+/u).filter(Boolean);
   return words.length <= max ? text : `${words.slice(0, max).join(' ').replace(/[.!?]$/u, '')}.`;
 }
 

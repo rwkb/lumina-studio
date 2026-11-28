@@ -133,6 +133,7 @@ export interface JobRecord {
   degradationCode?: string;
   retryGeneration?: number;
   checkpoint?: { nextSceneIndex: number; revision: string };
+  nextCreateAt?: string;
   assemblyMeasurement?: AssemblyMeasurement;
   telemetry?: Record<string, string | number | boolean>;
   result?: JobVideoResult;

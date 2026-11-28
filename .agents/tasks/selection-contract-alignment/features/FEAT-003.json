@@ -2,7 +2,7 @@
     "id":  "FEAT-003",
     "type":  "feat",
     "description":  "Add evidence-gated provider capability and execution admission, total-duration scene planning, plan-bound worker/assembly/artifact behavior, additive telemetry, resume safe interim, and read-only release verification. This feature depends on FEAT-001 and FEAT-002; missing credentialed evidence and unresolved decisions keep configured work unavailable.",
-    "status":  "completed",
+    "status":  "blocked",
     "steps":  [
                   "Add scripts/verify-seedance-contract.mjs with an explicit opt-in, --ack-cost, one minimum accepted-duration scene limit, redacted evidence output outside committed paths, and no secret/raw-response logging. Add strict provider and deployment execution manifest loaders in lib/provider/seedance-capabilities.ts and lib/platform/execution-capabilities.ts; use only synthetic redacted fixtures in ordinary tests and do not commit inferred model/payload/duration/resolution values.",
                   "Split the video boundary in lib/api/byteplus-client.ts into named capability-approved encoder/decoder operations and update lib/platform/config.ts, adapters, BytePlus adapter, and local opt-in handling so absent/stale/unverified/mismatched manifests fail closed with provider_capability_unverified. Do not enable local direct provider calls without the explicit server-only flag and verified capability.",
@@ -28,7 +28,7 @@
                          "Run npm run test:browser and confirm configured-fail-closed, upload ownership, availability, and accessibility tests pass without external requests.",
                          "Run npm run verify:selection-traceability, npm run verify:iga-readiness, npm run verify:byteplus-migration, npm run verify:phase2-assets, npm run typecheck, npm run lint, npm run build, and git diff --check; no deploy, secret mutation, provider call, or unrelated pre-existing file change may appear."
                      ],
-    "blocked_reason":  null,
+    "blocked_reason":  "Pinned FFmpeg/ffprobe are unavailable, so the required real media evidence gate remains blocked; no evidence was invented or supplied.",
     "findings":  "FEAT-003 is complete with configured video still fail-closed because DEC-001/002/003/005/006/007/008 and provider/execution evidence remain unresolved. Added strict redacted capability loaders, named Seedance boundaries, deterministic total-duration planner/admission, plan-bound durable worker with multi-batch artifact rehydration, lease/CAS/idempotency/rate-limit enforcement, and xfade assembly semantics, disabled non-disclosing resume, HTTPS image attestation, evidence-bound Seedream output policy, additive redacted telemetry/projections, and read-only traceability/IGA checks. Existing unrelated untracked .agents/.kiro files and .iga/project.json were preserved. No credentialed smoke, deployment, secret/environment mutation, or provider call was run. Browser command now runs all four Vitest browser files before the Playwright contract; Playwright reported two passes and one Chromium-dependent skip. Added worker integration coverage with 9 integration files/13 tests. Assembly reported three passing tests and an explicit ASSEMBLY_EVIDENCE_BLOCKED warning because pinned FFmpeg/ffprobe are unavailable; no real media evidence was claimed.",
     "reviewFindingsAddressed":  [
                                     "Local script and keyframe routes remain preview-only unless configured provider mode is active; direct local ModelArk access stays disabled while DEC-006 is unresolved.",
@@ -56,7 +56,13 @@
                                     "Configured keyframe ingestion requires an explicit reviewed Seedream output host and media policy and no longer infers provider hosts.",
                                     "MediaArtifactError values map to stable public invalid URL, unsafe host, unsupported type, size, download, and ownership codes.",
                                     "Browser verification runs the four Vitest browser files and Playwright contract; assembly reports missing pinned FFmpeg/ffprobe evidence explicitly.",
-                                    "Worker integration coverage and feature verification records now report exact test scope and tool-dependent evidence."
+                                    "Worker integration coverage and feature verification records now report exact test scope and tool-dependent evidence.",
+                                    "English demo voiceover fitting now splits on Unicode whitespace and the full platform-duration-language matrix passes.",
+                                    "Assembly trims use stored effective scene windows, while published output requires H.264, yuv420p, and the resolved frame rate.",
+                                    "Worker admission is recomputed from current manifests and the stored plan, uses manifest worker deadlines, and persists the next create time across invocations.",
+                                    "Request, image, provider-video, and assembly media reads now use bounded streaming buffers that abort at configured limits.",
+                                    "Credentialed Seedance smoke now requires an owner-approved minimum accepted duration before any provider request.",
+                                    "Keyframe and scene prompts now distinguish styleLabel from styleDirection."
                                 ],
     "verification_results":  {
                                  "commands":  [
@@ -74,6 +80,6 @@
                                                   "npm run build",
                                                   "git diff --check"
                                               ],
-                                 "result":  "all passed except the explicitly blocked real FFmpeg/ffprobe evidence gate; unit 14 files/34 tests, integration 9 files/13 tests, assembly 3 files/3 tests with ASSEMBLY_EVIDENCE_BLOCKED because pinned tools are unavailable, browser Vitest 4 files/4 tests plus Playwright contract 2 passed and one Chromium-dependent test skipped, demo-no-network 1 file/1 test; traceability passed with 16 implementation boundaries; IGA passed read-only with execution facts explicitly unknown/blocking; migration and phase-2 asset checks passed; typecheck, lint, build, and git diff --check passed; lint retained five pre-existing @next/next/no-img-element warnings; no credentialed provider, deployment, secret, environment, DNS, or traffic operation was run"
+                                 "result":  "all requested commands passed except the explicitly blocked real FFmpeg/ffprobe evidence gate; unit 14 files/34 tests, integration 9 files/13 tests, assembly 3 files/3 tests with ASSEMBLY_EVIDENCE_BLOCKED because pinned tools are unavailable, browser Vitest 4 files/4 tests plus Playwright contract 2 passed and one Chromium-dependent test skipped, demo-no-network 1 file/1 test; traceability passed with 16 implementation boundaries; IGA passed read-only with execution facts explicitly unknown/blocking; migration and phase-2 asset checks passed; typecheck, lint, build, and git diff --check passed; lint retained five pre-existing @next/next/no-img-element warnings; no credentialed provider, deployment, secret, environment, DNS, or traffic operation was run"
                              }
 }

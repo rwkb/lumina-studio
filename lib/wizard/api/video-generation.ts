@@ -29,6 +29,8 @@ interface VideoGenerationOptions {
   admission?: ExecutionAdmission;
   dispatch?: SeedanceDispatchContract;
   minCreateIntervalMs?: number;
+  nextCreateAt?: number;
+  onCreateScheduled?: (nextCreateAt: number) => void | Promise<void>;
   isLeaseValid?: () => boolean;
 }
 
@@ -105,7 +107,7 @@ export async function generateVideos(
     await options?.onVideo?.(video, index);
   };
   const plannedScenes = options.plan.scenes;
-  let lastCreateAt = 0;
+  let nextCreateAt = options.nextCreateAt || 0;
   const deadlineAt = Date.now() + Math.max(1_000, options.totalDeadlineMs || 140_000);
   for (let index = 0; index < plannedScenes.length; index += 1) {
     if (Date.now() >= deadlineAt || options.isLeaseValid && !options.isLeaseValid()) throw new Error('execution_lease_lost');
@@ -125,12 +127,16 @@ export async function generateVideos(
       });
       const existingTaskId = options.resumeTaskIds?.[planned.sceneId];
       if (Date.now() >= deadlineAt || options.isLeaseValid && !options.isLeaseValid()) throw new Error('execution_lease_lost');
-      if (!existingTaskId && options.minCreateIntervalMs && lastCreateAt > 0) {
-        await wait(Math.max(0, options.minCreateIntervalMs - (Date.now() - lastCreateAt)));
+      if (!existingTaskId && options.minCreateIntervalMs && nextCreateAt > Date.now()) {
+        await wait(nextCreateAt - Date.now());
       }
       const sceneInput = { sceneId: planned.sceneId, sourceKeyframeId: planned.sourceKeyframeId, requestedDurationSeconds: planned.requestedDurationSeconds, prompt, imageUrl: keyframe.imageUrl, output: options.plan.output, idempotencyKey: planned.providerIdempotencyKey };
       const created = existingTaskId ? { taskId: existingTaskId } : await createSeedanceTask(sceneInput, dispatch);
-      if (!existingTaskId) { lastCreateAt = Date.now(); await options.onTaskCreated?.(planned.sceneId, created.taskId, index); }
+      if (!existingTaskId) {
+        nextCreateAt = Date.now() + (options.minCreateIntervalMs || 0);
+        await options.onCreateScheduled?.(nextCreateAt);
+        await options.onTaskCreated?.(planned.sceneId, created.taskId, index);
+      }
       const generated = await pollSeedanceTask(created.taskId, dispatch);
       if (options.isLeaseValid && !options.isLeaseValid()) throw new Error('execution_lease_lost');
       const video: GeneratedVideo = { id: planned.sceneId, videoUrl: generated.videoUrl, posterUrl: keyframe.imageUrl, title: `${product.name} | ${keyframe.label}`, platform: product.platform, caption: script.caption, hashtags: script.hashtags, createdAt: new Date().toISOString(), source: 'byteplus', status: 'success', taskId: generated.taskId, requestId: generated.requestId || created.requestId, elapsedMs: generated.elapsedMs };

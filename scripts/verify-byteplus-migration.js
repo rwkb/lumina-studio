@@ -111,7 +111,7 @@ assert.match(keyframeRouteSource, /uploadArtifactBytes/);
 assert.match(keyframeRouteSource, /sourceArtifactId/);
 assert.match(keyframeRouteSource, /isArtifactUrlAllowed/);
 assert.match(keyframeRouteSource, /generationProduct = \{ \.\.\.product, imageUrl: source\.downloadUrl \}/);
-assert.match(keyframeRouteSource, /ark\.ap-southeast\.bytepluses\.com/);
+assert.match(keyframeRouteSource, /loadSeedreamOutputPolicy/);
 assert.match(keyframeRouteSource, /artifactId: published\.artifact\.artifactId/);
 assert.match(workerSource, /resolveWorkerInputs/);
 assert.match(workerSource, /adapter\.getArtifact\(keyframe\.artifactId/);
