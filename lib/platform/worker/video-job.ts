@@ -26,6 +26,7 @@ export interface SeedReelVideoJobInput {
   duration?: number;
   resolution?: string;
   sourceArtifactId?: string;
+  projectId?: string;
   plan?: ScenePlan;
   admission?: ExecutionAdmission;
   capabilityRevision?: string;
@@ -131,7 +132,7 @@ async function publishBytes(
       const completed = await adapter.completeArtifact({ artifactId: artifact.artifactId, requestId: job.requestId, outcome: 'ready', attestation });
       if (completed.status !== 'ready') throw new Error('Artifact completion was not confirmed');
     }
-    const delivery = await adapter.getArtifact(artifact.artifactId, job.requestId);
+    const delivery = await adapter.getArtifact(artifact.artifactId, job.requestId, { projectId: job.projectId, jobId: job.jobId });
     const url = delivery?.downloadUrl && isArtifactUrlAllowed(delivery.downloadUrl, adapter.config)
       ? delivery.downloadUrl
       : null;
@@ -210,7 +211,7 @@ async function publishProviderVideo(
       filename: `${video.id}.mp4`,
     });
     job.artifacts.push(upload.artifact);
-    const url = upload.uploadUrl || (await adapter.getArtifact(upload.artifact.artifactId, job.requestId))?.downloadUrl;
+    const url = upload.uploadUrl || (await adapter.getArtifact(upload.artifact.artifactId, job.requestId, { projectId: job.projectId, jobId: job.jobId }))?.downloadUrl;
     if (!url || !isArtifactUrlAllowed(url, adapter.config)) throw new Error('Local compatibility artifact is unavailable');
     return { videoUrl: url, artifactId: upload.artifact.artifactId };
   }
@@ -247,7 +248,7 @@ async function resolveWorkerInputs(
   if (adapter.config.mode !== 'byteplus') return { keyframes: input.keyframes, product: input.product };
   const keyframes = await Promise.all(input.keyframes.map(async (keyframe) => {
     if (!keyframe.artifactId) throw new Error('Keyframe artifact reference is missing');
-    const delivery = await adapter.getArtifact(keyframe.artifactId, requestId);
+    const delivery = await adapter.getArtifact(keyframe.artifactId, requestId, { projectId: input.projectId });
     if (!delivery?.downloadUrl || !isArtifactUrlAllowed(delivery.downloadUrl, adapter.config)) {
       throw new Error('Keyframe artifact delivery is unavailable');
     }
@@ -257,7 +258,7 @@ async function resolveWorkerInputs(
     throw new Error('Source image artifact reference is missing');
   }
   if (!input.sourceArtifactId) return { keyframes, product: { ...input.product, imageUrl: null } };
-  const source = await adapter.getArtifact(input.sourceArtifactId, requestId);
+  const source = await adapter.getArtifact(input.sourceArtifactId, requestId, { projectId: input.projectId });
   if (!source?.downloadUrl || !isArtifactUrlAllowed(source.downloadUrl, adapter.config)) {
     throw new Error('Source image artifact delivery is unavailable');
   }
@@ -290,7 +291,7 @@ export async function runSeedReelVideoJob(
   await persist(adapter, job);
 
   try {
-    const resolvedInput = await resolveWorkerInputs(adapter, input, job.requestId);
+    const resolvedInput = await resolveWorkerInputs(adapter, { ...input, projectId: input.projectId || job.projectId }, job.requestId);
     const duration = input.plan?.targetDurationSeconds || Number.parseInt(input.product.duration, 10) || 30;
     const resolution = input.plan?.output.providerResolution || input.resolution || 'unresolved';
     const sceneErrors: string[] = [];
@@ -466,7 +467,7 @@ export async function runSeedReelVideoJob(
         if (scene.status !== 'succeeded' || playbackVideos.some((video) => video.id === scene.sceneId)) continue;
         const keyframe = resolvedInput.keyframes.find((item) => item.id === scene.sourceKeyframeId);
         const artifact = scene.artifactId ? job.artifacts.find((item) => item.artifactId === scene.artifactId && item.status === 'ready' && item.kind === 'video' && item.jobId === job.jobId) : undefined;
-        const delivery = artifact ? await adapter.getArtifact(artifact.artifactId, job.requestId) : null;
+        const delivery = artifact ? await adapter.getArtifact(artifact.artifactId, job.requestId, { projectId: job.projectId, jobId: job.jobId }) : null;
         if (!keyframe || !artifact || !delivery?.downloadUrl || !isArtifactUrlAllowed(delivery.downloadUrl, adapter.config)) {
           sceneErrors.push(`${scene.sceneId}: Completed scene artifact is unavailable`);
           continue;
@@ -549,7 +550,7 @@ export async function runSeedReelVideoJob(
       ...(sceneErrors.length > 0 ? { degradationCode: 'scene_partial_failure' } : {}),
       ...(input.selection ? { selection: input.selection } : {}),
       ...(input.plan ? { scenes: job.plan?.scenes } : {}),
-      assemblyMeasurement: { targetDurationSeconds: duration, ...(assembly.actualDurationSeconds !== undefined ? { actualDurationSeconds: assembly.actualDurationSeconds } : {}), toleranceSeconds: Math.max(0.10, 1 / (capability?.frameRate || 30)), withinTolerance: assemblyReady },
+      assemblyMeasurement: { targetDurationSeconds: duration, ...(assembly.actualDurationSeconds !== undefined ? { actualDurationSeconds: assembly.actualDurationSeconds } : {}), ...(assembly.toleranceSeconds !== undefined ? { toleranceSeconds: assembly.toleranceSeconds } : {}), withinTolerance: assembly.actualDurationSeconds !== undefined && assembly.toleranceSeconds !== undefined && Math.abs(assembly.actualDurationSeconds - duration) <= assembly.toleranceSeconds },
       generation: { duration, resolution },
     };
     if (configured) {

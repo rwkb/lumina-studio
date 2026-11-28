@@ -7,8 +7,10 @@ import type { GenerationSource, GenerationStatus } from '../types';
 import { resolveSelection } from '@/lib/selection/contract';
 import { buildDemoKeyframes } from '@/lib/selection/demo';
 import { buildKeyframePrompt as buildStructuredKeyframePrompt } from '@/lib/selection/prompts';
-import { getPlatformConfig, isLocalProviderEnabled } from '@/lib/platform/config';
+import { getPlatformConfig, isConfiguredBytePlus, isLocalProviderEnabled } from '@/lib/platform/config';
 import { isDecisionUnresolved } from '@/lib/selection/decision-gates';
+import { selectionGate } from '@/lib/selection/gates';
+import { loadSeedreamOutputPolicy } from '@/lib/provider/seedream-output-policy';
 
 export interface KeyframeGenerationResult {
   keyframes: Keyframe[];
@@ -95,10 +97,13 @@ export async function generateKeyframes(
   const failClosed = options?.failClosed === true;
   const startedAt = Date.now();
   const platform = getPlatformConfig();
-  const directProviderAllowed = platform.mode === 'byteplus' || (isLocalProviderEnabled(platform) && !isDecisionUnresolved('DEC-006'));
+  const selection = resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) });
+  const gate = selectionGate(selection, platform.mode, 'keyframes');
+  const outputPolicy = platform.mode === 'byteplus' ? await loadSeedreamOutputPolicy() : undefined;
+  const configuredProviderAllowed = isConfiguredBytePlus(platform) && Boolean(process.env.ARK_API_KEY) && Boolean(outputPolicy?.policy) && !gate;
+  const directProviderAllowed = configuredProviderAllowed || (isLocalProviderEnabled(platform) && !isDecisionUnresolved('DEC-006'));
   const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !directProviderAllowed;
   if (demoMode) {
-    const selection = resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) });
     const demoKeyframes = buildDemoKeyframes(selection, product);
     return resultMetadata(demoKeyframes, 0, ['Demo preview-only mode enabled'], startedAt);
   }
@@ -153,10 +158,13 @@ export async function regenerateKeyframe(
   const failClosed = options?.failClosed === true;
   const label = KEYFRAME_LABELS[index];
   const platform = getPlatformConfig();
-  const directProviderAllowed = platform.mode === 'byteplus' || (isLocalProviderEnabled(platform) && !isDecisionUnresolved('DEC-006'));
+  const selection = resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) });
+  const gate = selectionGate(selection, platform.mode, 'keyframes');
+  const outputPolicy = platform.mode === 'byteplus' ? await loadSeedreamOutputPolicy() : undefined;
+  const configuredProviderAllowed = isConfiguredBytePlus(platform) && Boolean(process.env.ARK_API_KEY) && Boolean(outputPolicy?.policy) && !gate;
+  const directProviderAllowed = configuredProviderAllowed || (isLocalProviderEnabled(platform) && !isDecisionUnresolved('DEC-006'));
   const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !directProviderAllowed;
   if (demoMode) {
-    const selection = resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) });
     return resultMetadata([buildDemoKeyframes(selection, product)[index]], 0, ['Demo preview-only mode enabled'], startedAt);
   }
 

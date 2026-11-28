@@ -33,6 +33,18 @@ export interface AssemblyResult {
   sceneDurations?: Record<string, number>;
 }
 
+export function matchesAssemblyMediaContract(
+  probe: MediaProbe,
+  contract: { codec: string; pixelFormat: string; frameRate: number; width?: number; height?: number },
+): boolean {
+  return probe.codec === contract.codec
+    && probe.pixelFormat === contract.pixelFormat
+    && probe.frameRate !== undefined
+    && Math.abs(probe.frameRate - contract.frameRate) <= 0.01
+    && (contract.width === undefined || probe.width === contract.width)
+    && (contract.height === undefined || probe.height === contract.height);
+}
+
 function ttsNotice() {
   return {
     status: 'unavailable' as const,
@@ -71,7 +83,7 @@ async function fallbackFile(): Promise<string | null> {
   return containedFile(path.join(process.cwd(), 'public', 'fallbacks'), 'sample-video.mp4');
 }
 
-interface MediaProbe { format: string; codec?: string; pixelFormat?: string; width?: number; height?: number; frameRate?: number; duration?: number; }
+export interface MediaProbe { format: string; codec?: string; pixelFormat?: string; width?: number; height?: number; frameRate?: number; duration?: number; }
 
 async function probeMp4(file: string, deadlineAt: number): Promise<MediaProbe | null> {
   const ffprobe = process.env.FFPROBE_PATH;
@@ -203,7 +215,7 @@ export async function assembleVideos(
   const temps: string[] = [];
   let trusted: string | null = null;
   const tts = ttsNotice();
-  const finish = (videoUrl: string | null, error: string, status: GenerationStatus = 'fallback', source: GenerationSource = 'fallback'): AssemblyResult => ({
+  const finish = (videoUrl: string | null, error: string, status: GenerationStatus = 'fallback', source: GenerationSource = 'fallback', measurement?: { actualDurationSeconds?: number; toleranceSeconds?: number }): AssemblyResult => ({
     videoUrl,
     source,
     status,
@@ -211,6 +223,8 @@ export async function assembleVideos(
     requestId: options?.requestId,
     elapsedMs: Date.now() - startedAt,
     tts,
+    ...(measurement?.actualDurationSeconds !== undefined ? { actualDurationSeconds: measurement.actualDurationSeconds } : {}),
+    ...(measurement?.toleranceSeconds !== undefined ? { toleranceSeconds: measurement.toleranceSeconds } : {}),
   });
 
   try {
@@ -228,10 +242,9 @@ export async function assembleVideos(
       for (let index = 0; index < resolved.length; index += 1) {
         const probe = await probeMp4(resolved[index].input, deadlineAt);
         const duration = probe?.duration ?? await probeDuration(resolved[index].input, deadlineAt);
-        const frameRate = probe?.frameRate ?? await probeFrameRate(resolved[index].input, deadlineAt);
         const scene = options.assemblyPlan.scenes[index];
         const requiredDuration = scene.endSeconds - scene.startSeconds;
-        if (!probe?.codec || duration === undefined || frameRate === undefined || duration + 0.001 < requiredDuration || Math.abs(frameRate - options.assemblyPlan.frameRate) > 0.01 || (options.assemblyPlan.width !== undefined && probe.width !== options.assemblyPlan.width) || (options.assemblyPlan.height !== undefined && probe.height !== options.assemblyPlan.height)) return finish(options?.publishable ? null : trustedClip, 'A stored-plan scene failed media measurement.');
+        if (!probe || !matchesAssemblyMediaContract(probe, options.assemblyPlan) || duration === undefined || duration + 0.001 < requiredDuration) return finish(options?.publishable ? null : trustedClip, 'A stored-plan scene failed media measurement.');
         sceneDurations[scene.sceneId] = duration;
       }
     }
@@ -256,11 +269,49 @@ export async function assembleVideos(
     if (!(await probeMp4(output, deadlineAt))) return finish(options?.publishable ? null : trustedClip, 'Assembled media failed MP4 validation.');
     if (options?.assemblyPlan) {
       const outputProbe = await probeMp4(output, deadlineAt);
-      const outputFrameRate = outputProbe?.frameRate;
-      if (!outputProbe?.codec || outputProbe.codec !== options.assemblyPlan.codec || outputProbe.pixelFormat !== options.assemblyPlan.pixelFormat || outputFrameRate === undefined || Math.abs(outputFrameRate - options.assemblyPlan.frameRate) > 0.01 || (options.assemblyPlan.width !== undefined && outputProbe.width !== options.assemblyPlan.width) || (options.assemblyPlan.height !== undefined && outputProbe.height !== options.assemblyPlan.height)) return finish(options?.publishable ? null : trustedClip, 'Assembled media does not satisfy the stored media contract.');
+      const actualDurationSeconds = outputProbe?.duration ?? await probeDuration(output, deadlineAt);
+      const toleranceSeconds = durationTolerance(options.assemblyPlan.frameRate);
+      if (!outputProbe || !matchesAssemblyMediaContract(outputProbe, options.assemblyPlan) || (actualDurationSeconds === undefined || !isWithinDurationTolerance(actualDurationSeconds, options.assemblyPlan.targetDurationSeconds, options.assemblyPlan.frameRate))) return finish(options?.publishable ? null : trustedClip, 'Assembled media does not satisfy the stored media contract.', 'fallback', 'fallback', { actualDurationSeconds, toleranceSeconds });
+      const outputBytes = await readFile(output);
+      if (options?.publishable) {
+        return {
+          videoUrl: null,
+          source: 'byteplus',
+          status: 'success',
+          requestId: options?.requestId,
+          elapsedMs: Date.now() - startedAt,
+          tts,
+          outputBytes,
+          actualDurationSeconds,
+          toleranceSeconds,
+          ...(options?.assemblyPlan ? { sceneDurations } : {}),
+        };
+      }
+      if (!localStoreAllowed() || !process.env.FFMPEG_OUTPUT_DIR) {
+        return finish(trustedClip, 'Durable artifact storage is not available; using the first trusted clip.', 'partial', 'fallback', { actualDurationSeconds, toleranceSeconds });
+      }
+
+      const filename = `${randomBytes(32).toString('hex')}.mp4`;
+      await mkdir(process.env.FFMPEG_OUTPUT_DIR, { recursive: true });
+      const root = await realpath(process.env.FFMPEG_OUTPUT_DIR);
+      const destination = path.join(root, filename);
+      if (!inside(root, destination)) return finish(trustedClip, 'Artifact output path was rejected.', 'fallback', 'fallback', { actualDurationSeconds, toleranceSeconds });
+      await copyFile(output, destination);
+      void cleanupLocal(root).catch(() => undefined);
+      const bytes = await readFile(destination);
+      if (bytes.byteLength < 1) return finish(trustedClip, 'Published artifact was empty.', 'fallback', 'fallback', { actualDurationSeconds, toleranceSeconds });
+      const allProvider = videos.every((video) => video.source === 'byteplus');
+      return {
+        videoUrl: `/generated/${filename}`,
+        source: allProvider ? 'byteplus' : 'fallback',
+        status: allProvider ? 'success' : 'partial',
+        requestId: options?.requestId,
+        elapsedMs: Date.now() - startedAt,
+        tts,
+        actualDurationSeconds,
+        toleranceSeconds,
+      };
     }
-    const actualDurationSeconds = await probeDuration(output, deadlineAt);
-    if (options?.assemblyPlan && (actualDurationSeconds === undefined || !isWithinDurationTolerance(actualDurationSeconds, options.assemblyPlan.targetDurationSeconds, options.assemblyPlan.frameRate))) return finish(options?.publishable ? null : trustedClip, 'Assembled media is outside the stored-plan duration tolerance.');
     const outputBytes = await readFile(output);
     if (options?.publishable) {
       return {
@@ -271,13 +322,11 @@ export async function assembleVideos(
         elapsedMs: Date.now() - startedAt,
         tts,
         outputBytes,
-        ...(options?.assemblyPlan ? { sceneDurations } : {}),
       };
     }
     if (!localStoreAllowed() || !process.env.FFMPEG_OUTPUT_DIR) {
       return finish(trustedClip, 'Durable artifact storage is not available; using the first trusted clip.');
     }
-
     const filename = `${randomBytes(32).toString('hex')}.mp4`;
     await mkdir(process.env.FFMPEG_OUTPUT_DIR, { recursive: true });
     const root = await realpath(process.env.FFMPEG_OUTPUT_DIR);

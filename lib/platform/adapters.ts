@@ -41,10 +41,15 @@ export interface CompleteArtifactInput {
   attestation?: { observedContentType: string; observedByteSize: number; observedMagicBytes: string; sha256: string };
 }
 
+export interface ArtifactOwnershipScope {
+  projectId?: string;
+  jobId?: string;
+}
+
 export interface PlatformAdapter {
   readonly config: PlatformConfig;
   createArtifact(input: CreateArtifactInput): Promise<ArtifactUploadEnvelope>;
-  getArtifact(artifactId: string, requestId: string): Promise<ArtifactDelivery | null>;
+  getArtifact(artifactId: string, requestId: string, scope?: ArtifactOwnershipScope): Promise<ArtifactDelivery | null>;
   getJob(jobId: string, requestId: string): Promise<JobEnvelope | null>;
   createOrResumeJob(input: CreateJobInput): Promise<JobEnvelope>;
   dispatchJob?(input: DispatchJobInput): Promise<void>;

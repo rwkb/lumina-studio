@@ -146,7 +146,7 @@ export async function uploadArtifactBytes(
   const completed = adapter.completeArtifact
     ? await adapter.completeArtifact({ artifactId: upload.artifact.artifactId, requestId, outcome: 'ready', attestation: media.attestation })
     : { ...upload.artifact, status: 'ready' as const };
-  const delivery = await adapter.getArtifact(upload.artifact.artifactId, requestId);
+  const delivery = await adapter.getArtifact(upload.artifact.artifactId, requestId, { projectId: input.projectId });
   if (adapter.config.mode === 'byteplus' && (completed.status !== 'ready' || !delivery?.downloadUrl || !isArtifactUrlAllowed(delivery.downloadUrl, adapter.config))) {
     throw new Error('Signed artifact delivery is unavailable');
   }

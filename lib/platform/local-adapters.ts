@@ -14,6 +14,7 @@ import {
   type CreateJobInput,
   type CompleteArtifactInput,
   type PlatformAdapter,
+  type ArtifactOwnershipScope,
 } from './adapters';
 
 const artifacts = new Map<string, ArtifactRecord>();
@@ -101,9 +102,9 @@ export class LocalPlatformAdapter implements PlatformAdapter {
     };
   }
 
-  async getArtifact(artifactId: string, requestId: string): Promise<ArtifactDelivery | null> {
+  async getArtifact(artifactId: string, _requestId: string, scope?: ArtifactOwnershipScope): Promise<ArtifactDelivery | null> {
     const artifact = artifacts.get(artifactId);
-    if (!artifact) return null;
+    if (!artifact || (scope?.projectId !== undefined && artifact.projectId !== scope.projectId) || (scope?.jobId !== undefined && artifact.jobId !== scope.jobId)) return null;
     return { artifactId, downloadUrl: artifactUrl(artifact), expiresAt: artifact.expiresAt };
   }
 

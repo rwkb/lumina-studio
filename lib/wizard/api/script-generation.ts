@@ -6,8 +6,9 @@ import { resolveSelection } from '@/lib/selection/contract';
 import { buildDemoScript } from '@/lib/selection/demo';
 import { buildScriptPrompt } from '@/lib/selection/prompts';
 import { validateSelectionLanguage } from '@/lib/selection/language';
-import { getPlatformConfig, isLocalProviderEnabled } from '@/lib/platform/config';
+import { getPlatformConfig, isConfiguredBytePlus, isLocalProviderEnabled } from '@/lib/platform/config';
 import { isDecisionUnresolved } from '@/lib/selection/decision-gates';
+import { selectionGate } from '@/lib/selection/gates';
 
 export const SYSTEM_PROMPT = `You are an expert video script writer for fashion and beauty brands.
 Generate engaging, platform-optimized short-form video scripts that drive conversions.
@@ -130,7 +131,10 @@ export async function generateScript(
 ): Promise<VideoScript> {
   const failClosed = options?.failClosed === true;
   const platform = getPlatformConfig();
-  const directProviderAllowed = platform.mode === 'byteplus' || (isLocalProviderEnabled(platform) && !isDecisionUnresolved('DEC-006'));
+  const selection = resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) });
+  const gate = selectionGate(selection, platform.mode, 'script');
+  const configuredProviderAllowed = isConfiguredBytePlus(platform) && Boolean(process.env.ARK_API_KEY) && !gate;
+  const directProviderAllowed = configuredProviderAllowed || (isLocalProviderEnabled(platform) && !isDecisionUnresolved('DEC-006'));
   const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !directProviderAllowed;
   if (demoMode) return fallbackScript(product, variant, 'Demo/fallback mode enabled', { elapsedMs: 0 });
 

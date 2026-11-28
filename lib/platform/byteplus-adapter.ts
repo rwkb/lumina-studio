@@ -19,6 +19,7 @@ import {
   type CreateArtifactInput,
   type CreateJobInput,
   type PlatformAdapter,
+  type ArtifactOwnershipScope,
 } from './adapters';
 
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -405,11 +406,15 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
     return artifact;
   }
 
-  async getArtifact(artifactId: string, requestId: string): Promise<ArtifactDelivery | null> {
+  async getArtifact(artifactId: string, requestId: string, scope?: ArtifactOwnershipScope): Promise<ArtifactDelivery | null> {
     this.ensureConfigured();
     const base = this.config.artifactDeliveryBaseUrl as string;
     const value = await fetchJson(`${base}/artifacts/${encodeURIComponent(artifactId)}/download`, {
-      headers: { 'X-Request-Id': requestId },
+      headers: {
+        'X-Request-Id': requestId,
+        ...(scope?.projectId ? { 'X-Project-Id': scope.projectId } : {}),
+        ...(scope?.jobId ? { 'X-Job-Id': scope.jobId } : {}),
+      },
     });
     const candidateUrl = requiredUrl(value.downloadUrl, this.config.artifactDeliveryBaseUrl);
     const downloadUrl = candidateUrl && isArtifactUrlAllowed(candidateUrl, this.config) ? candidateUrl : undefined;

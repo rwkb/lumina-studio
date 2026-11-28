@@ -27,11 +27,12 @@ export async function POST(request: NextRequest) {
     if (configured && (!isConfiguredBytePlus(config) || !process.env.ARK_API_KEY)) return publicErrorResponse(requestId, startedAt, 'provider_capability_unverified', config.configurationError || 'Configured keyframe generation is unavailable.', 503, config.mode);
     const outputPolicy = configured ? await loadSeedreamOutputPolicy() : undefined;
     if (configured && !outputPolicy?.policy) return publicErrorResponse(requestId, startedAt, 'provider_capability_unverified', 'Configured keyframe output policy is unavailable until reviewed media evidence is present.', 503, config.mode);
+    if (configured && sourceArtifactId && !projectId) return publicErrorResponse(requestId, startedAt, 'artifact_ownership_required', 'Configured keyframe generation requires a project ownership scope.', 400, config.mode);
     if (configured && product.imageUrl && !sourceArtifactId) return publicErrorResponse(requestId, startedAt, 'artifact_ownership_required', 'Configured keyframe generation requires an owned source artifact.', 400, config.mode);
     const adapter = getPlatformAdapter(config);
     let generationProduct = product as ProductDraft;
     if (configured && sourceArtifactId) {
-      const source = await adapter.getArtifact(sourceArtifactId, requestId);
+      const source = await adapter.getArtifact(sourceArtifactId, requestId, { projectId });
       if (!source?.downloadUrl || !isArtifactUrlAllowed(source.downloadUrl, config)) return publicErrorResponse(requestId, startedAt, 'artifact_unavailable', 'Configured source artifact delivery is unavailable.', 503, config.mode);
       generationProduct = { ...product, imageUrl: source.downloadUrl };
     }
