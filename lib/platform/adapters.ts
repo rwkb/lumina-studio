@@ -62,6 +62,8 @@ export interface PlatformAdapter {
    * before returning; callers treat an unconfirmed transition as upload failure.
    */
   completeArtifact?(input: CompleteArtifactInput): Promise<ArtifactRecord>;
+  /** Reads authoritative stored-object metadata before a ready transition. */
+  attestArtifact?(input: { artifactId: string; requestId: string }): Promise<CompleteArtifactInput['attestation']>;
 }
 
 export interface AdapterErrorShape {

@@ -13,9 +13,14 @@ describe('deterministic honest demo contract', () => {
       expect(result.metadata.resolved).toBe('generic-preview-v1');
       expect(result.metadata.fulfillment).toBe('preview-only');
       expect(result.metadata.actualDurationSeconds).toBe(5.568);
-      expect(result.metadata.unsupportedDimensions).toContain('selected-duration');
+      expect(result.metadata.unsupportedDimensions).toContain('duration-media');
+      expect(result.metadata.textFulfillment).toBe('fulfilled');
     }
+    const clean = buildDemoResult(resolveSelection({ ...product, style: 'Clean Luxury' }), product);
+    const cinematic = buildDemoResult(resolveSelection({ ...product, style: 'Cinematic Product Hero' }), { ...product, style: 'Cinematic Product Hero' });
+    expect(clean.script.body).not.toBe(cinematic.script.body);
   });
+
   it('keeps every Custom CTA deterministic and explicit', () => {
     for (const ctaPlacement of CTA_PLACEMENTS) {
       const selection = resolveSelection({ ...product, platform: 'Custom', custom: { aspectRatio: '9:16', width: 1080, height: 1920, safeZone: { top: 5, right: 5, bottom: 5, left: 5 }, captionLimit: 220, hashtagCount: 5, ctaPlacement, thumbnailFocus: 'center' } });

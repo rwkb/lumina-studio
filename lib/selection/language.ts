@@ -58,6 +58,11 @@ export interface LanguageIssue { field: string; code: string; message: string; }
 export interface LanguageValidationResult { valid: boolean; issues: LanguageIssue[]; normalized: Record<string, string>; }
 
 /** Validate generated text using product-owned language rules. Chinese conversion is intentionally absent. */
+function visualDirectionUnsafe(value: string): boolean {
+  if (!/(?:text\s+overlays?|captions?|subtitles?|audio|sound|speech|voiceover)/iu.test(value)) return false;
+  return !/\b(?:no|not|without|avoid|exclude|excluding|never|none)\b/iu.test(value);
+}
+
 export function validateLanguageFields(locale: Locale, fields: Record<string, string>, options?: { substantiveFields?: string[]; voiceover?: string; duration?: DurationLabel; captionLimit?: number; hashtagRange?: { min: number; max: number } }): LanguageValidationResult {
   const issues: LanguageIssue[] = [];
   const normalized: Record<string, string> = {};
@@ -66,6 +71,7 @@ export function validateLanguageFields(locale: Locale, fields: Record<string, st
     const cleaned = cleanLanguageText(value, field === 'body' || field === 'voiceover');
     normalized[field] = cleaned;
     if (!cleaned) issues.push({ field, code: `${field}-text`, message: `${field} must contain text in the selected language.` });
+    if (field === 'seedancePrompt' && visualDirectionUnsafe(cleaned)) issues.push({ field, code: 'seedancePrompt-text', message: 'Visual direction must not claim generated overlays or audio.' });
     if (substantive.has(field) && locale === 'en' && hanCount(cleaned) > Math.max(1, Math.floor(Array.from(cleaned).length * 0.05))) {
       issues.push({ field, code: `${field}-text`, message: 'English text contains material Han script.' });
     }

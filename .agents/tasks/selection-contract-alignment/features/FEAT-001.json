@@ -29,6 +29,7 @@
     "Version-1 normalization removes signed media URLs and clears dependent references for invalid persisted generation chains.",
     "Malformed configured generation envelopes now report the resolved BytePlus platform mode.",
     "Custom output validation is registry-bound and rejects non-Custom platform associations.",
-    "Selection availability evaluates planner admission for every allowed two-, three-, and four-keyframe count."
+    "Selection availability evaluates planner admission for every allowed two-, three-, and four-keyframe count.",
+    "Unresolved DEC-001/002/003 gates now reject every configured script, keyframe, and video generation stage before provider acquisition."
   ]
 }

@@ -29,9 +29,14 @@ export interface GenerationMetadata {
   artifacts?: ArtifactReference[];
   selected?: Record<string, string | number | boolean>;
   resolved?: string;
+  resolvedProfile?: string;
   actualDurationSeconds?: number;
   degradationCode?: string;
+  degradationReason?: string;
+  unsupported?: readonly string[];
   unsupportedDimensions?: readonly string[];
+  textFulfillment?: 'fulfilled' | 'partial' | 'unavailable';
+  textUnsupported?: readonly string[];
   tts?: { status: 'unavailable' | 'configured'; error?: string };
 }
 export interface StageTelemetry extends GenerationMetadata { startedAt?: string; }

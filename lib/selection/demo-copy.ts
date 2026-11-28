@@ -34,7 +34,22 @@ const HANS: DemoCopy = {
   hashtags: '#产品故事 #日常 #美妆',
 };
 
-export function getDemoCopy(locale: Locale, _style?: string, _duration?: DurationLabel): DemoCopy {
-  return { ...(locale === 'en' ? ENGLISH : locale === 'zh-Hant' ? HANT : HANS) };
+const STYLE_DIRECTIONS: Record<string, Record<Locale, string>> = {
+  'Clean Luxury': { en: 'Keep the finish polished and quiet.', 'zh-Hant': '維持精緻而從容的質感。', 'zh-Hans': '保持精致而从容的质感。' },
+  'Soft Girl': { en: 'Keep the finish gentle and warm.', 'zh-Hant': '維持柔和而溫暖的氣氛。', 'zh-Hans': '保持柔和而温暖的氛围。' },
+  'UGC Authentic': { en: 'Keep the finish candid and everyday.', 'zh-Hant': '維持自然而貼近日常的感覺。', 'zh-Hans': '保持自然而贴近日常的感觉。' },
+  'Cinematic Product Hero': { en: 'Keep the finish dramatic and focused.', 'zh-Hant': '維持戲劇性而聚焦產品的畫面。', 'zh-Hans': '保持戏剧性而聚焦产品的画面。' },
+  'Minimal Editorial': { en: 'Keep the finish spare and composed.', 'zh-Hant': '維持簡潔而克制的構圖。', 'zh-Hans': '保持简洁而克制的构图。' },
+};
+
+export function getDemoCopy(locale: Locale, style?: string, _duration?: DurationLabel): DemoCopy {
+  const base = locale === 'en' ? ENGLISH : locale === 'zh-Hant' ? HANT : HANS;
+  const direction = STYLE_DIRECTIONS[style || 'Clean Luxury']?.[locale] || STYLE_DIRECTIONS['Clean Luxury'][locale];
+  return {
+    ...base,
+    body: `${base.body} ${direction}`,
+    voiceover: `${base.voiceover} ${direction}`,
+    caption: `${base.caption} ${direction}`,
+  };
 }
 export const DEMO_COPY: Readonly<Record<Locale, DemoCopy>> = Object.freeze({ en: ENGLISH, 'zh-Hant': HANT, 'zh-Hans': HANS });

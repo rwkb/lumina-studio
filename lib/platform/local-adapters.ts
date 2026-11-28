@@ -162,12 +162,22 @@ export class LocalPlatformAdapter implements PlatformAdapter {
     jobs.set(job.jobId, job);
     return true;
   }
+  async attestArtifact(input: { artifactId: string; requestId: string }): Promise<CompleteArtifactInput['attestation']> {
+    const artifact = artifacts.get(input.artifactId);
+    if (!artifact || artifact.status !== 'pending') throw new PlatformAdapterError('Artifact attestation is unavailable', 409);
+    const metadata = artifact.metadata || {};
+    if (typeof metadata.observedContentType !== 'string' || typeof metadata.observedByteSize !== 'number' || typeof metadata.observedMagicBytes !== 'string' || typeof metadata.sha256 !== 'string') throw new PlatformAdapterError('Artifact attestation is unavailable', 409);
+    return { observedContentType: metadata.observedContentType, observedByteSize: metadata.observedByteSize, observedMagicBytes: metadata.observedMagicBytes, sha256: metadata.sha256 };
+  }
+
   async completeArtifact(input: CompleteArtifactInput): Promise<ArtifactRecord> {
     const artifact = artifacts.get(input.artifactId);
     if (!artifact || artifact.status !== 'pending') throw new PlatformAdapterError('Artifact completion is unavailable', 409);
     if (input.outcome === 'ready') {
       const metadata = artifact.metadata || {};
-      if (metadata.observedContentType !== artifact.contentType || metadata.observedByteSize !== artifact.byteSize || typeof metadata.observedMagicBytes !== 'string' || typeof metadata.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(metadata.sha256)) throw new PlatformAdapterError('Artifact attestation is invalid', 400);
+      const attestation = input.attestation;
+      if (!attestation || attestation.observedContentType !== artifact.contentType || attestation.observedByteSize !== artifact.byteSize || typeof attestation.observedMagicBytes !== 'string' || typeof attestation.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(attestation.sha256)
+        || metadata.observedContentType !== attestation.observedContentType || metadata.observedByteSize !== attestation.observedByteSize || metadata.observedMagicBytes !== attestation.observedMagicBytes || metadata.sha256 !== attestation.sha256) throw new PlatformAdapterError('Artifact attestation is invalid', 400);
     }
     artifact.status = input.outcome;
     artifacts.set(artifact.artifactId, artifact);

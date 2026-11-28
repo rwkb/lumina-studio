@@ -368,6 +368,18 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
    * must confirm the exact requested outcome atomically; any mismatch or unparsable response
    * is treated as a remote failure so callers never assume readiness without confirmation.
    */
+  async attestArtifact(input: { artifactId: string; requestId: string }): Promise<CompleteArtifactInput['attestation']> {
+    this.ensureConfigured();
+    const base = this.config.artifactUploadBaseUrl as string;
+    const value = await fetchJson(`${base}/artifacts/${encodeURIComponent(input.artifactId)}/attest`, {
+      method: 'POST',
+      headers: { 'X-Request-Id': input.requestId, 'X-Idempotency-Key': `${input.artifactId}:attest` },
+    });
+    const attestation = recordValue(value.attestation);
+    if (!attestation || typeof attestation.observedContentType !== 'string' || typeof attestation.observedByteSize !== 'number' || typeof attestation.observedMagicBytes !== 'string' || typeof attestation.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(attestation.sha256)) throw publicRemoteError();
+    return { observedContentType: attestation.observedContentType, observedByteSize: attestation.observedByteSize, observedMagicBytes: attestation.observedMagicBytes, sha256: attestation.sha256 };
+  }
+
   async completeArtifact(input: CompleteArtifactInput): Promise<ArtifactRecord> {
     this.ensureConfigured();
     const base = this.config.artifactUploadBaseUrl as string;
@@ -386,7 +398,9 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
     }
     if (input.outcome === 'ready') {
       const metadata = artifact.metadata || {};
-      if (metadata.observedContentType !== artifact.contentType || metadata.observedByteSize !== artifact.byteSize || typeof metadata.observedMagicBytes !== 'string' || typeof metadata.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(metadata.sha256)) throw publicRemoteError();
+      const attestation = input.attestation;
+      if (!attestation || attestation.observedContentType !== artifact.contentType || attestation.observedByteSize !== artifact.byteSize || typeof attestation.observedMagicBytes !== 'string' || typeof attestation.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(attestation.sha256)
+        || metadata.observedContentType !== attestation.observedContentType || metadata.observedByteSize !== attestation.observedByteSize || metadata.observedMagicBytes !== attestation.observedMagicBytes || metadata.sha256 !== attestation.sha256) throw publicRemoteError();
     }
     return artifact;
   }

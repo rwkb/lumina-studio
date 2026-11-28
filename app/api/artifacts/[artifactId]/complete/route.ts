@@ -24,7 +24,11 @@ export async function POST(
     if (!adapter.completeArtifact) {
       return errorResponse(requestId, startedAt, 'Artifact completion is unavailable', 404, config.mode);
     }
-    const artifact = await adapter.completeArtifact({ artifactId, requestId, outcome });
+    const attestation = outcome === 'ready'
+      ? adapter.attestArtifact ? await adapter.attestArtifact({ artifactId, requestId }) : undefined
+      : undefined;
+    if (outcome === 'ready' && !attestation) return errorResponse(requestId, startedAt, 'Artifact attestation is unavailable', 409, config.mode);
+    const artifact = await adapter.completeArtifact({ artifactId, requestId, outcome, ...(attestation ? { attestation } : {}) });
     return NextResponse.json({
       source: config.mode,
       status: 'success',

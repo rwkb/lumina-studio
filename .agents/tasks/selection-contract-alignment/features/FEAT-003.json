@@ -62,7 +62,11 @@
                                     "Worker admission is recomputed from current manifests and the stored plan, uses manifest worker deadlines, and persists the next create time across invocations.",
                                     "Request, image, provider-video, and assembly media reads now use bounded streaming buffers that abort at configured limits.",
                                     "Credentialed Seedance smoke now requires an owner-approved minimum accepted duration before any provider request.",
-                                    "Keyframe and scene prompts now distinguish styleLabel from styleDirection."
+                                    "Keyframe and scene prompts now distinguish styleLabel from styleDirection.",
+                                    "Unresolved decision gates reject every configured script, keyframe, and video stage before provider acquisition.",
+                                    "Assembly ffprobe requests pix_fmt and plan-bound preflight rejects scenes shorter than their stored effective windows.",
+                                    "Ready artifact completion now requires server-authorized observed type, size, magic bytes, and SHA-256 attestation, and worker publication supplies the same attestation.",
+                                    "Provider MP4 bytes are probed against the stored scene contract before any ready artifact is published."
                                 ],
     "verification_results":  {
                                  "commands":  [

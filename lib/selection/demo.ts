@@ -8,12 +8,13 @@ import { validateSelectionLanguage, voiceoverCountingMethod, voiceoverMaxTokens,
 export const GENERIC_PREVIEW_PROFILE = 'generic-preview-v1' as const;
 export const DEMO_DEGRADATION_CODE = 'demo_asset_not_selection_aligned' as const;
 export const PREVIEW_DURATION_SECONDS = 5.568;
+export const MEDIA_DEGRADATION_CODES = ['duration-media', 'platform-media', 'style-media', 'language-audio'] as const;
 export const PREVIEW_MEDIA = Object.freeze({
   profile: GENERIC_PREVIEW_PROFILE,
   path: FALLBACK_VIDEO_URL,
   actualDurationSeconds: PREVIEW_DURATION_SECONDS,
   fulfillment: 'preview-only' as const,
-  unsupportedDimensions: ['selected-duration', 'selected-platform', 'selected-style', 'selected-language', 'selected-ratio', 'selected-resolution', 'selected-audio'],
+  unsupportedDimensions: MEDIA_DEGRADATION_CODES,
   reason: DEMO_DEGRADATION_CODE,
 });
 
@@ -24,9 +25,14 @@ export interface DemoMetadata {
   resolved: typeof GENERIC_PREVIEW_PROFILE;
   selected: { platform: Selection['platform']; style: Selection['style']; language: Selection['language']; duration: Selection['duration']; locale: Selection['locale'] };
   actualDurationSeconds: number;
-  unsupportedDimensions: readonly string[];
+  resolvedProfile: typeof GENERIC_PREVIEW_PROFILE;
+  unsupported: readonly (typeof MEDIA_DEGRADATION_CODES[number])[];
+  unsupportedDimensions: readonly (typeof MEDIA_DEGRADATION_CODES[number])[];
   degradationCode: typeof DEMO_DEGRADATION_CODE;
+  degradationReason: typeof DEMO_DEGRADATION_CODE;
   reason: typeof DEMO_DEGRADATION_CODE;
+  textFulfillment: 'fulfilled' | 'partial' | 'unavailable';
+  textUnsupported: readonly string[];
   tts: { status: 'unavailable'; error: string };
   voiceover: { maxTokens: 35 | 75 | 150; countingMethod: ReturnType<typeof voiceoverCountingMethod>; cueWindows: ReturnType<typeof resolveCueWindows> };
   demoInputId: string;
@@ -90,6 +96,7 @@ export function buildDemoScript(selection: Selection, product: Pick<ProductDraft
     voiceover: script.voiceover,
     caption: script.caption,
     hashtags: script.hashtags,
+    seedancePrompt: script.seedancePrompt,
   });
   if (!validation.valid) {
     const first = validation.issues[0];
@@ -125,9 +132,14 @@ export function buildDemoResult(selection: Selection, product: ProductDraft, opt
     resolved: GENERIC_PREVIEW_PROFILE,
     selected: { platform: selection.platform, style: selection.style, language: selection.language, duration: selection.duration, locale: selection.locale },
     actualDurationSeconds: PREVIEW_DURATION_SECONDS,
+    resolvedProfile: GENERIC_PREVIEW_PROFILE,
+    unsupported: PREVIEW_MEDIA.unsupportedDimensions,
     unsupportedDimensions: PREVIEW_MEDIA.unsupportedDimensions,
     degradationCode: DEMO_DEGRADATION_CODE,
+    degradationReason: DEMO_DEGRADATION_CODE,
     reason: DEMO_DEGRADATION_CODE,
+    textFulfillment: 'fulfilled',
+    textUnsupported: [],
     tts: { status: 'unavailable', error: 'No speech audio is generated in demo/local preview mode.' },
     voiceover: { maxTokens: voiceoverMaxTokens(selection.duration), countingMethod: voiceoverCountingMethod(selection.locale), cueWindows: resolveCueWindows(selection) },
     demoInputId: inputId,
@@ -146,8 +158,14 @@ export function buildDemoResult(selection: Selection, product: ProductDraft, opt
     platformMode,
     fulfillment: 'preview-only',
     resolved: GENERIC_PREVIEW_PROFILE,
+    resolvedProfile: GENERIC_PREVIEW_PROFILE,
     actualDurationSeconds: PREVIEW_DURATION_SECONDS,
+    unsupported: PREVIEW_MEDIA.unsupportedDimensions,
+    unsupportedDimensions: PREVIEW_MEDIA.unsupportedDimensions,
     degradationCode: DEMO_DEGRADATION_CODE,
+    degradationReason: DEMO_DEGRADATION_CODE,
+    textFulfillment: 'fulfilled',
+    textUnsupported: [],
     tts: metadata.tts,
   } as GeneratedVideo;
   return { script, keyframes, videos: [video], metadata, source: 'fallback', platformMode, status: 'fallback', fulfillment: 'preview-only' };

@@ -1,7 +1,7 @@
 import dns from 'node:dns/promises';
 import { createHash } from 'node:crypto';
 import net from 'node:net';
-import { assembleVideos, type AssemblyResult } from '@/lib/wizard/api/assembly';
+import { assembleVideos, validateProviderSceneMedia, type AssemblyResult } from '@/lib/wizard/api/assembly';
 import { generateVideos } from '@/lib/wizard/api/video-generation';
 import type { GeneratedVideo, Keyframe, ProductDraft, VideoScript } from '@/lib/wizard/types';
 import { isArtifactUrlAllowed } from '../artifact-url-policy';
@@ -104,6 +104,7 @@ async function publishBytes(
   contentType: string,
   filename: string,
 ): Promise<{ artifact: ArtifactRecord; url: string | null }> {
+  const attestation = artifactAttestation(bytes, contentType);
   const upload = await adapter.createArtifact({
     projectId: job.projectId,
     jobId: job.jobId,
@@ -111,7 +112,7 @@ async function publishBytes(
     contentType,
     byteSize: bytes.byteLength,
     filename,
-    metadata: artifactAttestation(bytes, contentType),
+    metadata: attestation,
   });
   const artifact = upload.artifact;
   job.artifacts.push(artifact);
@@ -127,7 +128,7 @@ async function publishBytes(
       if (!response.ok) throw new Error('Artifact upload failed');
     }
     if (adapter.completeArtifact) {
-      const completed = await adapter.completeArtifact({ artifactId: artifact.artifactId, requestId: job.requestId, outcome: 'ready' });
+      const completed = await adapter.completeArtifact({ artifactId: artifact.artifactId, requestId: job.requestId, outcome: 'ready', attestation });
       if (completed.status !== 'ready') throw new Error('Artifact completion was not confirmed');
     }
     const delivery = await adapter.getArtifact(artifact.artifactId, job.requestId);
@@ -198,6 +199,7 @@ async function publishProviderVideo(
   job: JobRecord,
   video: GeneratedVideo,
   hostAllowlist: string[],
+  sceneContract?: { durationSeconds: number; frameRate: number; width?: number; height?: number; codec: string; pixelFormat: string },
 ): Promise<{ videoUrl: string; artifactId: string }> {
   if (adapter.config.mode !== 'byteplus') {
     const upload = await adapter.createArtifact({
@@ -216,6 +218,7 @@ async function publishProviderVideo(
   const response = await providerResponse(video.videoUrl, 'video', hostAllowlist);
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.byteLength < 1 || bytes.byteLength > MAX_PROVIDER_BYTES) throw new Error('Provider video exceeded the artifact limit');
+  if (sceneContract && !(await validateProviderSceneMedia(bytes, sceneContract))) throw new Error('Provider video failed the stored scene media contract');
   const published = await publishBytes(adapter, job, 'video', bytes, 'video/mp4', `${video.id}.mp4`);
   if (!published.url) throw new Error('Signed video delivery is unavailable');
   return { videoUrl: published.url, artifactId: published.artifact.artifactId };
@@ -414,7 +417,24 @@ export async function runSeedReelVideoJob(
       }
       const publicationLeaseExpiresAt = claimedScene?.leaseExpiresAt;
       const providerHosts = capability?.output.hostAllowlist || [];
-      const published = await publishProviderVideo(adapter, job, video, providerHosts);
+      const sceneContract = configured && input.plan && claimedScene
+        ? { durationSeconds: Math.max(0, (claimedScene.endSeconds || 0) - (claimedScene.startSeconds || 0)), frameRate: capability?.frameRate || 30, width: input.plan.output.width, height: input.plan.output.height, codec: 'h264', pixelFormat: 'yuv420p' }
+        : undefined;
+      let published: { videoUrl: string; artifactId: string };
+      try {
+        published = await publishProviderVideo(adapter, job, video, providerHosts, sceneContract);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Provider video failed the stored scene media contract';
+        if (claimedScene) {
+          claimedScene.status = 'failed';
+          claimedScene.error = { code: 'scene_failed', message: 'Provider media did not satisfy the stored scene contract.' };
+          claimedScene.leaseOwner = undefined;
+          claimedScene.leaseExpiresAt = undefined;
+        }
+        sceneErrors.push(`${video.id}: ${message}`);
+        await persist(adapter, job);
+        continue;
+      }
       artifactIds.push(published.artifactId);
       let poster: { url: string; artifactId: string } | null = null;
       if (configured) {

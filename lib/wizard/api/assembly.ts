@@ -77,7 +77,7 @@ async function probeMp4(file: string, deadlineAt: number): Promise<MediaProbe | 
   const ffprobe = process.env.FFPROBE_PATH;
   if (!ffprobe || deadlineAt - Date.now() < 500) return null;
   try {
-    const { stdout } = await execFileAsync(ffprobe, ['-v', 'error', '-show_entries', 'format=format_name,duration:stream=codec_type,codec_name,width,height,r_frame_rate', '-of', 'json', file], { timeout: Math.min(deadlineAt - Date.now(), 10_000), windowsHide: true });
+    const { stdout } = await execFileAsync(ffprobe, ['-v', 'error', '-show_entries', 'format=format_name,duration:stream=codec_type,codec_name,pix_fmt,width,height,r_frame_rate', '-of', 'json', file], { timeout: Math.min(deadlineAt - Date.now(), 10_000), windowsHide: true });
     const parsed = JSON.parse(String(stdout)) as { format?: { format_name?: string; duration?: string }; streams?: Array<{ codec_type?: string; codec_name?: string; pix_fmt?: string; width?: number; height?: number; r_frame_rate?: string }> };
     const formats = (parsed.format?.format_name || '').split(',');
     const video = parsed.streams?.find((stream) => stream.codec_type === 'video');
@@ -88,6 +88,32 @@ async function probeMp4(file: string, deadlineAt: number): Promise<MediaProbe | 
     return { format: 'mp4', codec: video.codec_name, pixelFormat: video.pix_fmt, width: video.width, height: video.height, ...(Number.isFinite(frameRate) && frameRate > 0 ? { frameRate } : {}), ...(Number.isFinite(duration) ? { duration } : {}) };
   } catch {
     return null;
+  }
+}
+
+export async function validateProviderSceneMedia(
+  bytes: Uint8Array,
+  contract: { durationSeconds: number; frameRate: number; width?: number; height?: number; codec: string; pixelFormat: string },
+): Promise<boolean> {
+  if (bytes.byteLength < 1 || bytes.byteLength > MAX_BYTES || !process.env.FFPROBE_PATH) return false;
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'seedreel-probe-'));
+  const file = path.join(directory, 'scene.mp4');
+  try {
+    await writeFile(file, bytes);
+    const probe = await probeMp4(file, Date.now() + 10_000);
+    return Boolean(probe
+      && probe.codec === contract.codec
+      && probe.pixelFormat === contract.pixelFormat
+      && probe.frameRate !== undefined
+      && Math.abs(probe.frameRate - contract.frameRate) <= 0.01
+      && (contract.width === undefined || probe.width === contract.width)
+      && (contract.height === undefined || probe.height === contract.height)
+      && probe.duration !== undefined
+      && probe.duration + 0.001 >= contract.durationSeconds);
+  } catch {
+    return false;
+  } finally {
+    await rm(directory, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
@@ -198,13 +224,15 @@ export async function assembleVideos(
     if (!trustedClip) return finish(null, 'No trusted playable clip was available for assembly.');
     const sceneDurations: Record<string, number> = {};
     if (options?.assemblyPlan) {
+      if (resolved.length !== options.assemblyPlan.scenes.length || videos.length !== options.assemblyPlan.scenes.length) return finish(options?.publishable ? null : trustedClip, 'Assembly requires every stored-plan scene.');
       for (let index = 0; index < resolved.length; index += 1) {
         const probe = await probeMp4(resolved[index].input, deadlineAt);
         const duration = probe?.duration ?? await probeDuration(resolved[index].input, deadlineAt);
         const frameRate = probe?.frameRate ?? await probeFrameRate(resolved[index].input, deadlineAt);
-        if (!probe?.codec || duration === undefined || frameRate === undefined || Math.abs(frameRate - options.assemblyPlan.frameRate) > 0.01 || (options.assemblyPlan.width !== undefined && probe.width !== options.assemblyPlan.width) || (options.assemblyPlan.height !== undefined && probe.height !== options.assemblyPlan.height)) return finish(options?.publishable ? null : trustedClip, 'A stored-plan scene failed media measurement.');
         const scene = options.assemblyPlan.scenes[index];
-        if (scene) sceneDurations[scene.sceneId] = duration;
+        const requiredDuration = scene.endSeconds - scene.startSeconds;
+        if (!probe?.codec || duration === undefined || frameRate === undefined || duration + 0.001 < requiredDuration || Math.abs(frameRate - options.assemblyPlan.frameRate) > 0.01 || (options.assemblyPlan.width !== undefined && probe.width !== options.assemblyPlan.width) || (options.assemblyPlan.height !== undefined && probe.height !== options.assemblyPlan.height)) return finish(options?.publishable ? null : trustedClip, 'A stored-plan scene failed media measurement.');
+        sceneDurations[scene.sceneId] = duration;
       }
     }
     const ffmpeg = process.env.FFMPEG_PATH;
