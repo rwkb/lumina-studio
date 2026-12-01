@@ -128,7 +128,7 @@ const artifactSource = fs.readFileSync(path.join(root, 'lib/platform/media-artif
 const uploadRouteSource = fs.readFileSync(path.join(root, 'app/api/artifacts/upload/route.ts'), 'utf8');
 const imageFieldSource = fs.readFileSync(path.join(root, 'components/wizard/steps/product-image-field.tsx'), 'utf8');
 assert.match(imageFieldSource, /demoMode/);
-assert.match(imageFieldSource, /if \(demoMode\) return undefined/);
+assert.match(imageFieldSource, /if \(demoMode(?: \|\| liveDemo)?\) return undefined/);
 assert.match(artifactSource, /redirect: 'error'/);
 assert.match(artifactSource, /unsafeIp/);
 assert.match(artifactSource, /MAX_SOURCE_IMAGE_BYTES/);

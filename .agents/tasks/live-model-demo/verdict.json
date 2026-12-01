@@ -1,0 +1,26 @@
+{
+  "verdict": "READY_FOR_REVIEW",
+  "findings": [],
+  "iteration": 1,
+  "verification": {
+    "verify:byteplus-migration": "passed",
+    "verify:phase2-assets": "passed",
+    "typecheck": "passed",
+    "lint": "passed with five pre-existing img warnings",
+    "build": "passed",
+    "test:unit": "passed, 17 files and 45 tests",
+    "test:integration": "passed, 12 files and 26 tests",
+    "test:browser": "passed, 4 Vitest tests; 2 Playwright tests passed and 1 skipped because Chromium is unavailable"
+  },
+  "notes": [
+    "The migration verifier accepts the live-demo source-upload bypass without changing fallback or configured control-plane behavior.",
+    "No live provider smoke or deployment was run because fresh IGA preview/login access and a public HTTPS source image were unavailable."
+  ],
+  "manualPrerequisites": [
+    "BYTEPLUS_LIVE_DEMO_ENABLED=true in the server environment",
+    "Fresh overseas IGA preview/login for project bpgorjozwd",
+    "Trial-model quota and provider endpoint/model availability",
+    "Public HTTPS source-image URL",
+    "Provider media URL and range behavior confirmation"
+  ]
+}
