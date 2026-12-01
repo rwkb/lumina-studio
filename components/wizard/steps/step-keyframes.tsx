@@ -223,7 +223,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
 
           const message = error instanceof Error ? error.message : 'Keyframe generation failed';
           setGenerationError(message);
-          if (configuredMode.current) {
+          if (liveDemo || configuredMode.current) {
             onStatusChange?.('fallback');
             setStageTelemetry('keyframes', {
               source: 'byteplus',
@@ -310,7 +310,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
       console.error('Keyframe regeneration error:', error);
       const message = error instanceof Error ? error.message : 'Keyframe regeneration failed';
       setGenerationError(message);
-      if (configuredMode.current) {
+      if (liveDemo || configuredMode.current) {
         setStageTelemetry('keyframes', {
           source: 'byteplus',
           status: 'error',

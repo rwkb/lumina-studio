@@ -7,6 +7,7 @@ import { useWizardStore } from '@/lib/wizard/store';
 import type { WizardStep } from '@/lib/wizard/types';
 import { LIBRARY_ITEMS, LIBRARY_FILTERS, SAMPLE_VIDEO_URL } from '@/lib/wizard/mock-data';
 import { FALLBACK_VIDEO_URL } from '@/lib/wizard/fallback-data';
+import { preferredVideoPlaybackUrl } from '@/lib/wizard/media-url';
 import { buildArchivedLibraryItem } from '@/lib/wizard/library';
 import { StepHeading } from '../step-heading';
 import { WizardActions } from '../wizard-actions';
@@ -110,7 +111,9 @@ export function StepResult({ onNavigate }: StepResultProps) {
               {/* Video Preview with fallback for failed loads */}
               <div className="relative aspect-[9/16] overflow-hidden bg-muted sm:aspect-[9/14] lg:aspect-[9/12]">
                 <video
-                  src={latestVideo.videoUrl || SAMPLE_VIDEO_URL}
+                  src={latestVideo.source === 'byteplus'
+                    ? preferredVideoPlaybackUrl(latestVideo)
+                    : latestVideo.videoUrl || SAMPLE_VIDEO_URL}
                   poster={latestVideo.posterUrl}
                   controls
                   playsInline

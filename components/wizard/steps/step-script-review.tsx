@@ -186,7 +186,7 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
         } catch (error) {
           console.error('Script generation error:', error);
           const message = error instanceof Error ? error.message : 'Script generation failed';
-          if (configuredMode.current) {
+          if (liveDemo || configuredMode.current) {
             setScript(null);
             setScriptError(message);
             setStageTelemetry('script', {
@@ -233,7 +233,7 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
       const response = await fetch('/api/generate-script', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ product, variant: nextVariant, demoMode }),
+        body: JSON.stringify({ product, variant: nextVariant, demoMode, liveDemo }),
         signal: controller.signal
       });
 
@@ -263,7 +263,7 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
     } catch (error) {
       console.error('Script regeneration error:', error);
       const message = error instanceof Error ? error.message : 'Script regeneration failed';
-      if (configuredMode.current) {
+      if (liveDemo || configuredMode.current) {
         setScript(null);
         setScriptError(message);
         setStageTelemetry('script', {

@@ -8,6 +8,7 @@ import type { GeneratedVideo, WizardStep } from '@/lib/wizard/types';
 import { toAPIStatus, type APIStatus } from '@/components/wizard/api-status-indicator';
 import { FALLBACK_VIDEO_URL } from '@/lib/wizard/fallback-data';
 import { artifactApplicationUrl } from '@/lib/wizard/artifact-url';
+import { preferredVideoPlaybackUrl } from '@/lib/wizard/media-url';
 import { buildDemoResult } from '@/lib/selection/demo';
 import { resolveSelection } from '@/lib/selection/contract';
 import { StepHeading } from '../step-heading';
@@ -31,7 +32,7 @@ function VideoPlayerCard({ video, index, allowFallback }: VideoPlayerCardProps) 
       {/* Video Container with fallback for failed loads */}
       <div className="relative aspect-[9/16] bg-ink-900 sm:aspect-[9/14]">
         <video
-          src={video.videoUrl}
+          src={preferredVideoPlaybackUrl(video)}
           poster={video.posterUrl}
           controls
           playsInline
@@ -413,7 +414,7 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
       if (controller.signal.aborted || sequence !== requestSequence.current) return;
 
       const message = error instanceof Error ? error.message : 'Video generation failed';
-      if (configuredMode.current) {
+      if (liveDemo || configuredMode.current) {
         setGeneratedVideos([]);
         setGenerationError(message);
         setStageTelemetry('video', {
