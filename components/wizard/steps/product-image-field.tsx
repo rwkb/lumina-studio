@@ -13,6 +13,8 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
 interface ProductImageFieldProps {
   imageUrl: string | null;
+  projectId?: string;
+  ensureProjectId: () => string;
   demoMode: boolean;
   onChange: (imageUrl: string, source: ImageSource, sourceArtifactId?: string) => void;
   onClear: () => void;
@@ -40,14 +42,14 @@ async function completeSourceArtifact(artifactId: string, outcome: 'ready' | 'fa
   }
 }
 
-async function uploadSourceArtifact(dataUrl: string, demoMode: boolean): Promise<string | undefined> {
+async function uploadSourceArtifact(dataUrl: string, demoMode: boolean, projectId?: string): Promise<string | undefined> {
   if (demoMode) return undefined;
   try {
     const blob = await fetch(dataUrl).then((response) => response.blob());
     const response = await fetch('/api/artifacts/upload', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ demoMode, kind: 'source-image', contentType: blob.type || 'image/jpeg', byteSize: blob.size }),
+      body: JSON.stringify({ demoMode, projectId, kind: 'source-image', contentType: blob.type || 'image/jpeg', byteSize: blob.size }),
     });
     if (!response.ok) return undefined;
     const envelope = await response.json() as {
@@ -72,13 +74,13 @@ async function uploadSourceArtifact(dataUrl: string, demoMode: boolean): Promise
   }
 }
 
-async function uploadSourceLink(sourceUrl: string, demoMode: boolean): Promise<{ artifactId?: string; configured: boolean; error?: string }> {
+async function uploadSourceLink(sourceUrl: string, demoMode: boolean, projectId?: string): Promise<{ artifactId?: string; configured: boolean; error?: string }> {
   if (demoMode) return { configured: false };
   try {
     const response = await fetch('/api/artifacts/upload', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ demoMode, kind: 'source-image', sourceUrl }),
+      body: JSON.stringify({ demoMode, projectId, kind: 'source-image', sourceUrl }),
     });
     const envelope = await response.json().catch(() => ({})) as {
       source?: string;
@@ -95,7 +97,7 @@ async function uploadSourceLink(sourceUrl: string, demoMode: boolean): Promise<{
   }
 }
 
-export function ProductImageField({ imageUrl, demoMode, onChange, onClear }: ProductImageFieldProps) {
+export function ProductImageField({ imageUrl, projectId, ensureProjectId, demoMode, onChange, onClear }: ProductImageFieldProps) {
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [linkDraft, setLinkDraft] = useState('');
@@ -118,10 +120,11 @@ export function ProductImageField({ imageUrl, demoMode, onChange, onClear }: Pro
       if (!file) return;
 
       setIsProcessing(true);
+      const uploadProjectId = projectId || ensureProjectId();
       fileToResizedDataUrl(file)
         .then(async (dataUrl) => {
           setPreviewFailed(false);
-          const sourceArtifactId = await uploadSourceArtifact(dataUrl, demoMode);
+          const sourceArtifactId = await uploadSourceArtifact(dataUrl, demoMode, uploadProjectId);
           onChange(dataUrl, 'upload', sourceArtifactId);
         })
         .catch((cause: Error) => setError(cause.message))
@@ -137,8 +140,9 @@ export function ProductImageField({ imageUrl, demoMode, onChange, onClear }: Pro
     }
     setError(null);
     setIsProcessing(true);
+    const uploadProjectId = projectId || ensureProjectId();
     try {
-      const uploaded = await uploadSourceLink(trimmed, demoMode);
+      const uploaded = await uploadSourceLink(trimmed, demoMode, uploadProjectId);
       if (uploaded.error) {
         setError(uploaded.error);
         return;

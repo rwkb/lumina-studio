@@ -59,6 +59,7 @@ interface WizardState {
   toggleKeyframe: (id: string) => void;
   setGeneratedVideos: (videos: GeneratedVideo[]) => void;
   setDemoMode: (enabled: boolean) => void;
+  ensureProjectId: () => string;
   setPlatformReferences: (references: {
     projectId?: string;
     jobId?: string;
@@ -163,6 +164,14 @@ export const useWizardStore = create<WizardState>()(
         })),
       setGeneratedVideos: (generatedVideos) => set({ generatedVideos }),
       setDemoMode: (demoMode) => set({ demoMode }),
+      ensureProjectId: () => {
+        let projectId: string | undefined;
+        set((state) => {
+          projectId = state.projectId || crypto.randomUUID();
+          return state.projectId ? state : { projectId };
+        });
+        return projectId as string;
+      },
       setPlatformReferences: (references) => set(references),
       setStageTelemetry: (stage, telemetry) =>
         set((state) => ({ telemetry: { ...state.telemetry, [stage]: telemetry } })),

@@ -68,6 +68,8 @@ export function StepProductInput({ onNavigate }: StepProductInputProps) {
     return duration === '60s' && profileAvailability?.status === 'decision-required';
   };
   const setPlatformReferences = useWizardStore((state) => state.setPlatformReferences);
+  const projectId = useWizardStore((state) => state.projectId);
+  const ensureProjectId = useWizardStore((state) => state.ensureProjectId);
   const isComplete = isProductComplete(product);
 
   const handleImageChange = (imageUrl: string, source: ImageSource, sourceArtifactId?: string) => {
@@ -92,6 +94,8 @@ export function StepProductInput({ onNavigate }: StepProductInputProps) {
       <div className="grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
         <ProductImageField
           imageUrl={product.imageUrl}
+          projectId={projectId}
+          ensureProjectId={ensureProjectId}
           demoMode={demoMode}
           onChange={handleImageChange}
           onClear={() => {

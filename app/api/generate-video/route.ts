@@ -9,6 +9,7 @@ import { stageUrl } from '@/lib/platform/adapters';
 import { loadExecutionCapabilities } from '@/lib/platform/execution-capabilities';
 import { loadSeedanceCapabilities, capabilityEvidenceApproved } from '@/lib/provider/seedance-capabilities';
 import { resolveSelection } from '@/lib/selection/contract';
+import { isDecisionApproved } from '@/lib/selection/decision-gates';
 import { selectionGate } from '@/lib/selection/gates';
 import { buildDemoResult } from '@/lib/selection/demo';
 import { getPlatformProfileByLabel } from '@/lib/selection/platform-profiles';
@@ -42,7 +43,7 @@ export async function POST(request: NextRequest) {
       const profile = getPlatformProfileByLabel(selection.platform);
       const output = provider.manifest.outputs.find((item) => item.aspectRatio === profile.output.aspectRatio && item.width === profile.output.width && item.height === profile.output.height);
       if (!output) return publicErrorResponse(requestId, startedAt, 'selection_unavailable', 'The selected output is unavailable for the verified provider capability.', 422, config.mode);
-      const planned = planScenes({ selection, keyframeIds: keyframes.map((keyframe) => keyframe.id), capability: provider.manifest, approvedProductMaxScenes: 12, decision001Approved: false, output });
+      const planned = planScenes({ selection, keyframeIds: keyframes.map((keyframe) => keyframe.id), capability: provider.manifest, approvedProductMaxScenes: 12, decision001Approved: isDecisionApproved('DEC-001'), output });
       if (!planned.ok) return publicErrorResponse(requestId, startedAt, planned.code, planned.reason, planned.code === 'provider_capability_unverified' ? 503 : 422, config.mode);
       const admission = admitExecution(planned.plan, provider.manifest, execution.manifest);
       if (!admission.admitted) return publicErrorResponse(requestId, startedAt, admission.code || 'selection_unavailable', admission.reason || 'The selected video is unavailable.', 422, config.mode);

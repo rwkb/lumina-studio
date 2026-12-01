@@ -1,5 +1,5 @@
 import { PLATFORM_PROFILES, type PlatformProfile } from './platform-profiles';
-import { isDecisionUnresolved } from './decision-gates';
+import { isDecisionApproved, isDecisionUnresolved } from './decision-gates';
 import { resolveSelection } from './contract';
 import { planScenes } from '@/lib/video/scene-planner';
 import { admitExecution } from '@/lib/video/execution-admission';
@@ -27,7 +27,7 @@ export function buildSelectionAvailability(platformMode: PlatformMode, capabilit
             keyframeIds: Array.from({ length: keyframeCount }, (_, index) => `availability-kf-${index + 1}`),
             capability,
             approvedProductMaxScenes: 12,
-            decision001Approved: false,
+            decision001Approved: isDecisionApproved('DEC-001'),
             output,
           });
           return planned.ok && admitExecution(planned.plan, capability, execution).admitted;
