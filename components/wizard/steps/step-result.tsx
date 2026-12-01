@@ -4,9 +4,10 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { CheckCircle, Download, RefreshCw, Sparkles } from 'lucide-react';
 import { useWizardStore } from '@/lib/wizard/store';
-import type { Platform, WizardStep, LibraryItem } from '@/lib/wizard/types';
+import type { WizardStep } from '@/lib/wizard/types';
 import { LIBRARY_ITEMS, LIBRARY_FILTERS, SAMPLE_VIDEO_URL } from '@/lib/wizard/mock-data';
 import { FALLBACK_VIDEO_URL } from '@/lib/wizard/fallback-data';
+import { buildArchivedLibraryItem } from '@/lib/wizard/library';
 import { StepHeading } from '../step-heading';
 import { WizardActions } from '../wizard-actions';
 import { LibraryCard } from '@/components/shared/library-card';
@@ -48,9 +49,13 @@ export function StepResult({ onNavigate }: StepResultProps) {
   // Use the first generated video for the success display
   const latestVideo = generatedVideos[0];
   const hasVideo = Boolean(latestVideo);
+  const archivedItem = latestVideo ? buildArchivedLibraryItem(latestVideo, product) : null;
+  const libraryItems = archivedItem
+    ? [archivedItem, ...LIBRARY_ITEMS.filter((item) => item.id !== archivedItem.id)]
+    : LIBRARY_ITEMS;
 
   // Filter library items based on selected platform
-  const filteredLibrary = LIBRARY_ITEMS.filter((item) => {
+  const filteredLibrary = libraryItems.filter((item) => {
     if (activeFilter === 'all') return true;
     const filter = LIBRARY_FILTERS.find((f) => f.id === activeFilter);
     return filter?.platform === item.platform;

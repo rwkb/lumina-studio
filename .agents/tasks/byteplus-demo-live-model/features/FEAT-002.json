@@ -1,0 +1,24 @@
+{
+  "id": "FEAT-002",
+  "type": "feat",
+  "description": "Show the actual completed generated result as an item in the existing Result & Library experience while preserving current static demo catalog and persistence compatibility.",
+  "status": "completed",
+  "steps": [
+    "Create lib/wizard/library.ts with a pure buildArchivedLibraryItem(video, product) mapper using the existing LibraryItem shape and safe poster/fallback thumbnail rules.",
+    "Update components/wizard/steps/step-result.tsx to prepend the latest generated item, de-duplicate it, and retain the existing platform filters and static LIBRARY_ITEMS catalog.",
+    "Add tests/unit/library-archive.test.ts covering a signed BytePlus result, a local/demo result, missing poster, and persisted generated-video fields; do not introduce a new persistence key or state version.",
+    "Run unit tests, typecheck, and build, then record that this is app-library visibility backed by persisted wizard state rather than a new cross-user library API."
+  ],
+  "acceptance_criteria": [
+    "After a successful generated result is set, Result & Library visibly contains that result with its title, platform, date, and poster/fallback thumbnail.",
+    "The existing filters and static library cards still render, and refreshing the wizard does not require a new state migration.",
+    "The UI does not label a local/demo result as a live BytePlus archive."
+  ],
+  "verification": [
+    "npm run test:unit",
+    "npm run typecheck",
+    "npm run build"
+  ],
+  "blocked_reason": null,
+  "findings": "Implemented app-library visibility with buildArchivedLibraryItem and a derived latest-result item prepended ahead of the unchanged static catalog. Existing Zustand generatedVideos persistence remains version 1 under lumina-studio-wizard; no new key or migration was added. Verified with npm run test:unit (15 files/38 tests passed), npm run typecheck (passed), and npm run build (passed). Archive means app-library visibility for the current persisted wizard state only; a server-wide or cross-user library API remains open for a later feature. No live smoke or deployment was part of FEAT-002 verification."
+}
