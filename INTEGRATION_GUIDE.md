@@ -44,9 +44,29 @@ No-credential and demo mode select the local adapter without provider, FaaS, RDS
 - Confirm scoped secret/IAM bindings, rotation, audit logs, and that no secret reaches client bundles or public error responses.
 - Confirm an approved BytePlus speech product before changing `tts.status`, which remains `unavailable`.
 
+## Live preview verification and deployment boundary
+
+The approved live target is the linked IGA Pages project `bpgorjozwd`, from the `master` branch in the overseas scope. Deployment must use the repository's linked GitHub/IGA mechanism. This checkout does not contain an IGA CLI or another verified deployment command, so a deployment is not reported until that mechanism produces an exact preview URL.
+
+Before `npm run smoke:live`, the preview must have these deployment-side prerequisites. Values stay in the IGA secret/environment configuration and must not be copied into this repository:
+
+- `BYTEPLUS_PLATFORM_MODE=byteplus`, `BYTEPLUS_REGION` set to the approved overseas region, and `ARK_API_KEY`.
+- `BYTEPLUS_API_BASE`, `BYTEPLUS_SEED_LLM_MODEL`, `BYTEPLUS_SEEDREAM_MODEL`, and `BYTEPLUS_SEEDANCE_MODEL` set to the verified ModelArk endpoint and models when they differ from the checked-in defaults.
+- `BYTEPLUS_CONTROL_PLANE_BASE_URL`, `BYTEPLUS_ARTIFACT_UPLOAD_BASE_URL`, and `BYTEPLUS_ARTIFACT_DELIVERY_BASE_URL` pointing to the approved control-plane and signed TOS/CDN artifact boundaries.
+- `SEEDREEL_SEEDREAM_OUTPUT_POLICY_JSON` or `SEEDREEL_SEEDREAM_OUTPUT_POLICY_FILE` containing a fresh reviewed Seedream output policy.
+- `SEEDREEL_SEEDANCE_CAPABILITIES_JSON` or `SEEDREEL_SEEDANCE_CAPABILITIES_FILE`, plus `SEEDREEL_EXECUTION_CAPABILITIES_JSON` or `SEEDREEL_EXECUTION_CAPABILITIES_FILE`, containing fresh verified manifests.
+- `SEEDREEL_ALLOW_VERIFIED_PROVIDER_DISPATCH=true`, after the provider and execution evidence has been reviewed. The application remains fail-closed without it.
+- The worker runtime must have the verified Seedance task contract, durable job continuation, signed artifact upload/delivery, FFmpeg assembly, and network access to the approved provider hosts.
+
+The smoke command requires `IGA_PREVIEW_URL` and makes real requests to `/api/generate-script`, `/api/generate-keyframes`, `/api/generate-video`, and the returned application status URL. It uses `projectId=bpgorjozwd`, rejects `fallback` or `local` source values, polls only until a bounded deadline, and checks that keyframes, video, and assembly resolve through signed application artifact URLs. After the API checks, it seeds the existing `lumina-studio-wizard` browser persistence with the returned records and verifies that the deployed Result & Library experience renders the completed result. It prints public status categories only. It never prints tokens or raw provider responses. `LIVE_SMOKE_DEADLINE_MS` may shorten the bounded deadline for a check; it is not a deployment credential.
+
+A local build proves route shape, fail-closed behavior, and checked-in fallback compatibility only. A preview smoke proves provider calls, worker execution, signed artifact delivery, assembly, and the returned result record. Local proof must not be described as live provider success. TTS remains unavailable by design until an approved BytePlus speech product and capability evidence exist; a generated video can therefore be playable without voiceover audio.
+
+The existing Result & Library experience archives a completed result in the browser's `generatedVideos` Zustand state and renders it with the static library items. The live smoke verifies the returned signed video artifact and seeds that existing browser state to check the deployed Result & Library flow; it does not turn the API into a durable archive. Durable, multi-user archive/search semantics remain an open point beyond this feature.
+
 ## Deferred work and verification boundary
 
-Account setup, region selection, live smoke tests, worker deployment, RDS/TOS/CDN provisioning, authentication and ownership, cleanup timers, observability sinks, DNS changes, and TTS integration are intentionally deferred. No deployment, credential validation, live provider call, DNS cutover, or provider verification was performed for this migration.
+Account setup, region selection, worker deployment, RDS/TOS/CDN provisioning, authentication and ownership, cleanup timers, observability sinks, DNS changes, and TTS integration remain unverified until the prerequisites above exist. No deployment, credential validation, live provider call, DNS cutover, or provider verification is reported without an exact preview smoke result.
 
 The safe local commands are:
 

@@ -16,7 +16,8 @@
     "test:browser": "vitest run tests/browser && playwright test tests/browser/contract.spec.ts",
     "test:demo-no-network": "vitest run tests/integration/demo-no-network.test.ts",
     "verify:selection-traceability": "node scripts/verify-selection-traceability.mjs",
-    "verify:iga-readiness": "node scripts/verify-iga-readiness.mjs"
+    "verify:iga-readiness": "node scripts/verify-iga-readiness.mjs",
+    "smoke:live": "node scripts/live-smoke.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",
