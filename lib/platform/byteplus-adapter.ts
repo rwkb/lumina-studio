@@ -439,13 +439,16 @@ export class BytePlusPlatformAdapter implements PlatformAdapter {
       ? value.artifacts
       : Array.isArray(rawJob.artifacts) ? rawJob.artifacts : [];
     const sanitizedArtifacts = rawArtifacts.map(sanitizeArtifact).filter((artifact): artifact is ArtifactRecord => Boolean(artifact));
+    const projectedJob = sanitizeJob(rawJob);
     const deliveries = new Map<string, ArtifactDelivery>();
     const artifacts = await Promise.all(sanitizedArtifacts.map(async (artifact) => {
-      const delivery = await this.getArtifact(artifact.artifactId, requestId).catch(() => null);
+      const delivery = await this.getArtifact(artifact.artifactId, requestId, {
+        projectId: artifact.projectId || projectedJob.projectId,
+        jobId: artifact.jobId || jobId,
+      }).catch(() => null);
       if (delivery?.downloadUrl) deliveries.set(artifact.artifactId, delivery);
       return { ...artifact, downloadUrl: delivery?.downloadUrl || null };
     }));
-    const projectedJob = sanitizeJob(rawJob);
     projectedJob.artifacts = sanitizedArtifacts;
     projectedJob.result = projectJobResult(projectedJob.result, deliveries);
     const status = safeJobStatus(value.status, projectedJob.status);
