@@ -8,7 +8,7 @@ export function buildArchivedLibraryItem(
   if (video.status === 'error') return null;
 
   const title = video.title.trim() || product.name.trim() || 'Untitled video';
-  const thumbnailUrl = video.posterUrl.trim() || FALLBACK_LIBRARY_THUMBNAIL;
+  const thumbnailUrl = video.posterUrl.trim() || video.proxyPosterUrl?.trim() || FALLBACK_LIBRARY_THUMBNAIL;
   const status = video.status === 'success'
     ? 'Ready'
     : video.status === 'partial'

@@ -9,7 +9,7 @@ import type { SeedanceCapabilityManifest } from '@/lib/provider/seedance-capabil
 import type { ExecutionCapabilityManifest } from '@/lib/platform/execution-capabilities';
 export type AvailabilityStatus = 'available' | 'preview-only' | 'decision-required' | 'capability-unavailable';
 export interface ProfileAvailability { status: AvailabilityStatus; reasonCode?: 'decision_required' | 'provider_capability_unverified' | 'selection_unavailable'; allowedDurations: Array<15 | 30 | 60>; outputs: Array<{ aspectRatio: string; width: number; height: number }>; }
-export interface SelectionAvailability { contractVersion: typeof SELECTION_CONTRACT_VERSION; capabilityRevision?: string; executionRevision?: string; platformMode: PlatformMode; profiles: Record<PlatformProfileId, ProfileAvailability>; customEnabled: boolean; }
+export interface SelectionAvailability { contractVersion: typeof SELECTION_CONTRACT_VERSION; capabilityRevision?: string; executionRevision?: string; platformMode: PlatformMode; profiles: Record<PlatformProfileId, ProfileAvailability>; customEnabled: boolean; liveDemoAvailable?: boolean; }
 const seconds = (value: DurationLabel): 15 | 30 | 60 => Number.parseInt(value, 10) as 15 | 30 | 60;
 export function buildSelectionAvailability(platformMode: PlatformMode, capability?: SeedanceCapabilityManifest, execution?: ExecutionCapabilityManifest, dispatchApproved = false): SelectionAvailability {
   const profiles = Object.fromEntries(PLATFORM_PROFILES.map((profile: PlatformProfile) => {

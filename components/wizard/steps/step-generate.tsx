@@ -36,6 +36,11 @@ function VideoPlayerCard({ video, index, allowFallback }: VideoPlayerCardProps) 
           controls
           playsInline
           onError={(e) => {
+            if (video.source === 'byteplus' && video.proxyUrl && e.currentTarget.src !== video.proxyUrl) {
+              e.currentTarget.dataset.proxyApplied = 'true';
+              e.currentTarget.src = video.proxyUrl;
+              return;
+            }
             if (!allowFallback) return;
             // Apply the local fallback at most once to prevent fallback loops.
             if (e.currentTarget.dataset.fallbackApplied === 'true') return;
@@ -217,6 +222,7 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
   const generatedVideos = useWizardStore((state) => state.generatedVideos);
   const setGeneratedVideos = useWizardStore((state) => state.setGeneratedVideos);
   const demoMode = useWizardStore((state) => state.demoMode);
+  const liveDemo = useWizardStore((state) => state.liveDemo);
   const projectId = useWizardStore((state) => state.projectId);
   const jobId = useWizardStore((state) => state.jobId);
   const sourceArtifactId = useWizardStore((state) => state.sourceArtifactId);
@@ -265,7 +271,8 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
 
     const readJob = async (statusUrl: string): Promise<Record<string, any>> => {
       let delayMs = 1_000;
-      for (let attempt = 0; attempt < 60; attempt += 1) {
+      const deadline = Date.now() + 180_000;
+      for (let attempt = 0; attempt < 60 && Date.now() < deadline; attempt += 1) {
         const response = await fetch(statusUrl, { signal: controller.signal });
         if (!response.ok) {
           const failure = await response.json().catch(() => ({})) as Record<string, any>;
@@ -295,34 +302,38 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
       const scenes = (Array.isArray(values) ? values : []).map((video: GeneratedVideo) => ({
         ...video,
         kind: 'scene' as const,
-        videoUrl: artifactApplicationUrl(video.artifactId, scopedProjectId, scopedJobId) || (video.source === 'byteplus' ? '' : video.videoUrl || (video.artifactId ? artifactUrls.get(video.artifactId) : '') || ''),
-        posterUrl: artifactApplicationUrl(video.posterArtifactId, scopedProjectId, scopedJobId) || (video.source === 'byteplus' ? '' : video.posterUrl || (video.posterArtifactId ? artifactUrls.get(video.posterArtifactId) : '') || ''),
+        videoUrl: artifactApplicationUrl(video.artifactId, scopedProjectId, scopedJobId) || (video.source === 'byteplus' ? video.videoUrl || '' : video.videoUrl || (video.artifactId ? artifactUrls.get(video.artifactId) : '') || ''),
+        posterUrl: artifactApplicationUrl(video.posterArtifactId, scopedProjectId, scopedJobId) || (video.source === 'byteplus' ? video.posterUrl || '' : video.posterUrl || (video.posterArtifactId ? artifactUrls.get(video.posterArtifactId) : '') || ''),
+        ...(video.proxyUrl ? { proxyUrl: video.proxyUrl } : {}),
+        ...(video.proxyPosterUrl ? { proxyPosterUrl: video.proxyPosterUrl } : {}),
       }));
       const assembly = data.assembly || data.result?.assembly || data.job?.result?.assembly;
       const assemblyUrl = assembly?.artifactId
         ? artifactApplicationUrl(assembly.artifactId, scopedProjectId, scopedJobId) || assembly.videoUrl || artifactUrls.get(assembly.artifactId) || ''
-        : '';
-      if (!assembly?.artifactId || !assemblyUrl) return { videos: scenes, hasAssembly: false };
+        : assembly?.videoUrl || '';
+      const assemblyProxyUrl = assembly?.proxyUrl || '';
+      if ((!assemblyUrl && !assemblyProxyUrl) || (!assembly?.artifactId && !data.liveDemo)) return { videos: scenes, hasAssembly: false };
       const scene = scenes[0];
       const finalVideo: GeneratedVideo = {
         ...(scene || {
-          id: `assembly-${assembly.artifactId}`,
+          id: `assembly-${assembly?.artifactId || data.taskId || 'live'}`,
           title: `${product.name || 'Generated'} - Final video`,
           platform: product.platform,
-          posterUrl: '',
+          posterUrl: assembly?.posterUrl || assemblyProxyUrl,
           caption: script?.caption || '',
           hashtags: script?.hashtags || '',
           createdAt: new Date().toISOString(),
         }),
-        id: `assembly-${assembly.artifactId}`,
+        id: `assembly-${assembly?.artifactId || data.taskId || 'live'}`,
         kind: 'assembly',
         title: `${product.name || scene?.title || 'Generated'} - Final video`,
-        artifactId: assembly.artifactId,
+        ...(assembly?.artifactId ? { artifactId: assembly.artifactId } : {}),
         videoUrl: assemblyUrl,
+        ...(assemblyProxyUrl ? { proxyUrl: assemblyProxyUrl } : {}),
         status: assembly.status === 'succeeded' ? 'success' : 'partial',
         source: assembly.source || 'byteplus',
       };
-      return { videos: [finalVideo, ...scenes], hasAssembly: true };
+      return { videos: data.liveDemo ? [finalVideo] : [finalVideo, ...scenes], hasAssembly: true };
     };
 
     try {
@@ -336,6 +347,7 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
               product,
               script,
               demoMode,
+              liveDemo,
               projectId,
               sourceArtifactId,
             }),
@@ -363,7 +375,7 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
       if (
         configuredMode.current &&
         (terminalStatus === 'succeeded' || terminalStatus === 'partial') &&
-        (!mapped.hasAssembly || videos.length === 0 || videos.some((video) => !video.videoUrl))
+        (!mapped.hasAssembly || videos.length === 0 || videos.some((video) => !video.videoUrl && !video.proxyUrl))
       ) {
         throw new Error('Configured video delivery is not ready with a valid signed URL for the assembled video');
       }
@@ -444,6 +456,7 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
     }
   }, [
     demoMode,
+    liveDemo,
     keyframes,
     jobId,
     onStatusChange,
@@ -474,14 +487,23 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
 
 
   const handleDownload = async (video: GeneratedVideo) => {
-    // TODO: BACKEND - Implement actual video download from BytePlus CDN
-    // This would trigger a download of the generated video file
-    console.log('Download video:', video.id);
-    // Mock download - in production this would fetch from CDN
-    const link = document.createElement('a');
-    link.href = video.videoUrl;
-    link.download = `${video.title}.mp4`;
-    link.click();
+    const candidates = [video.videoUrl, video.proxyUrl].filter((value): value is string => Boolean(value));
+    for (const url of candidates) {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) continue;
+        const blob = await response.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = `${video.title.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'generated-video'}.mp4`;
+        link.click();
+        URL.revokeObjectURL(objectUrl);
+        return;
+      } catch {
+        // Try the application proxy when a provider URL rejects browser fetches.
+      }
+    }
   };
 
   const handleRegenerate = async () => {

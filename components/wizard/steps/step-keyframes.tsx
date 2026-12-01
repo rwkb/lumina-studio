@@ -21,6 +21,7 @@ interface KeyframeCardProps {
   onToggle: () => void;
   onRegenerate: () => void;
   isRegenerating: boolean;
+  liveDemo: boolean;
 }
 
 function KeyframeCard({
@@ -29,6 +30,7 @@ function KeyframeCard({
   onToggle,
   onRegenerate,
   isRegenerating,
+  liveDemo,
 }: KeyframeCardProps) {
   return (
     <motion.div
@@ -46,6 +48,11 @@ function KeyframeCard({
           src={keyframe.imageUrl}
           alt={keyframe.label}
           onError={(e) => {
+            if (liveDemo && keyframe.proxyUrl && e.currentTarget.src !== keyframe.proxyUrl) {
+              e.currentTarget.dataset.proxyApplied = 'true';
+              e.currentTarget.src = keyframe.proxyUrl;
+              return;
+            }
             if (keyframe.source === 'byteplus') return;
             // Apply a local fallback at most once so a broken fallback cannot loop.
             if (e.currentTarget.dataset.fallbackApplied === 'true') return;
@@ -157,6 +164,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
   const replaceKeyframe = useWizardStore((state) => state.replaceKeyframe);
   const toggleKeyframe = useWizardStore((state) => state.toggleKeyframe);
   const demoMode = useWizardStore((state) => state.demoMode);
+  const liveDemo = useWizardStore((state) => state.liveDemo);
   const projectId = useWizardStore((state) => state.projectId);
   const sourceArtifactId = useWizardStore((state) => state.sourceArtifactId);
   const setStageTelemetry = useWizardStore((state) => state.setStageTelemetry);
@@ -180,7 +188,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
           const response = await fetch('/api/generate-keyframes', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ product, script, demoMode, projectId, sourceArtifactId }),
+            body: JSON.stringify({ product, script, demoMode, liveDemo, projectId, sourceArtifactId }),
             signal: controller.signal,
           });
 
@@ -246,7 +254,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
         if (timeoutId) clearTimeout(timeoutId);
       };
     }
-  }, [demoMode, generationError, keyframes.length, onStatusChange, product, projectId, script, setKeyframes, setStageTelemetry, sourceArtifactId]);
+  }, [demoMode, liveDemo, generationError, keyframes.length, onStatusChange, product, projectId, script, setKeyframes, setStageTelemetry, sourceArtifactId]);
 
   const handleRegenerate = async (id: string) => {
     setRegeneratingId(id);
@@ -267,6 +275,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
           script,
           regenerateIndex: index,
           demoMode,
+          liveDemo,
           projectId,
           sourceArtifactId,
         }),
@@ -375,6 +384,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
               onToggle={() => toggleKeyframe(keyframe.id)}
               onRegenerate={() => handleRegenerate(keyframe.id)}
               isRegenerating={regeneratingId === keyframe.id}
+              liveDemo={liveDemo}
             />
           ))}
         </motion.div>

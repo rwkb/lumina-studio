@@ -22,6 +22,19 @@ function isPersistableArtifactUrl(value: string): boolean {
   return APPLICATION_ARTIFACT_URL.test(value) && !/[?&](?:X-Amz-[^=]+|sig|signature|token)=/i.test(value);
 }
 
+function isPersistableUrl(value: string): boolean {
+  return value.length > 0 && value.length <= 8192 && !/[?&](?:X-Amz-[^=]+|sig|signature|token)=/i.test(value);
+}
+
+function isPersistableLiveMediaUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value, 'https://seedreel.invalid');
+    return parsed.pathname === '/api/live-media' && parsed.searchParams.has('url') && value.length <= 8192;
+  } catch {
+    return false;
+  }
+}
+
 export const EMPTY_PRODUCT: ProductDraft = {
   imageUrl: null,
   imageSource: null,
@@ -49,6 +62,7 @@ interface WizardState {
   selectedKeyframeIds: string[];
   generatedVideos: GeneratedVideo[];
   demoMode: boolean;
+  liveDemo: boolean;
   projectId?: string;
   jobId?: string;
   sourceArtifactId?: string;
@@ -64,6 +78,7 @@ interface WizardState {
   toggleKeyframe: (id: string) => void;
   setGeneratedVideos: (videos: GeneratedVideo[]) => void;
   setDemoMode: (enabled: boolean) => void;
+  setLiveDemo: (enabled: boolean) => void;
   ensureProjectId: () => string;
   setPlatformReferences: (references: {
     projectId?: string;
@@ -134,6 +149,7 @@ export const useWizardStore = create<WizardState>()(
       selectedKeyframeIds: [],
       generatedVideos: [],
       demoMode: false,
+      liveDemo: false,
       projectId: undefined,
       jobId: undefined,
       sourceArtifactId: undefined,
@@ -169,6 +185,7 @@ export const useWizardStore = create<WizardState>()(
         })),
       setGeneratedVideos: (generatedVideos) => set({ generatedVideos }),
       setDemoMode: (demoMode) => set({ demoMode }),
+      setLiveDemo: (liveDemo) => set({ liveDemo }),
       ensureProjectId: () => {
         let projectId: string | undefined;
         set((state) => {
@@ -190,6 +207,7 @@ export const useWizardStore = create<WizardState>()(
           selectedKeyframeIds: [],
           generatedVideos: [],
           demoMode: false,
+          liveDemo: false,
           projectId: undefined,
           jobId: undefined,
           sourceArtifactId: undefined,
@@ -205,14 +223,24 @@ export const useWizardStore = create<WizardState>()(
         currentStep: state.currentStep,
         product: state.product,
         script: state.script,
-        keyframes: state.keyframes,
+        keyframes: state.keyframes.map((keyframe) =>
+          keyframe.source === 'byteplus'
+            ? {
+                ...keyframe,
+                imageUrl: isPersistableUrl(keyframe.imageUrl) ? keyframe.imageUrl : keyframe.proxyUrl || '',
+                proxyUrl: keyframe.proxyUrl && isPersistableLiveMediaUrl(keyframe.proxyUrl) ? keyframe.proxyUrl : undefined,
+              }
+            : keyframe,
+        ),
         selectedKeyframeIds: state.selectedKeyframeIds,
         generatedVideos: state.generatedVideos.map((video) =>
           video.source === 'byteplus'
             ? {
                 ...video,
-                videoUrl: isPersistableArtifactUrl(video.videoUrl) ? video.videoUrl : '',
-                posterUrl: isPersistableArtifactUrl(video.posterUrl) ? video.posterUrl : '',
+                videoUrl: isPersistableArtifactUrl(video.videoUrl) || isPersistableLiveMediaUrl(video.videoUrl) ? video.videoUrl : '',
+                posterUrl: isPersistableArtifactUrl(video.posterUrl) || isPersistableLiveMediaUrl(video.posterUrl) ? video.posterUrl : '',
+                proxyUrl: video.proxyUrl && isPersistableLiveMediaUrl(video.proxyUrl) ? video.proxyUrl : undefined,
+                proxyPosterUrl: video.proxyPosterUrl && isPersistableLiveMediaUrl(video.proxyPosterUrl) ? video.proxyPosterUrl : undefined,
               }
             : video,
         ),

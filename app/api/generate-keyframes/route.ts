@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
     if (regenerateIndex !== undefined && regenerateIndex >= KEYFRAME_LABELS.length) return publicErrorResponse(requestId, startedAt, 'invalid_selection', 'The selected keyframe is invalid.', 400, config.mode);
     if (configured && (!isConfiguredBytePlus(config) || !process.env.ARK_API_KEY)) return publicErrorResponse(requestId, startedAt, 'provider_capability_unverified', config.configurationError || 'Configured keyframe generation is unavailable.', 503, config.mode);
     if (config.liveDemo) {
-      if (product.imageUrl) validateSourceImageUrl(product.imageUrl);
+      if (product.imageUrl && !product.imageUrl.startsWith('data:image/')) validateSourceImageUrl(product.imageUrl);
       const result = regenerateIndex !== undefined
         ? await regenerateKeyframe(product as ProductDraft, script as VideoScript, regenerateIndex, { failClosed: true, liveDemo: true })
         : await generateKeyframes(product as ProductDraft, script as VideoScript, { failClosed: true, liveDemo: true });

@@ -131,6 +131,7 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
   const setScript = useWizardStore((state) => state.setScript);
   const updateScript = useWizardStore((state) => state.updateScript);
   const demoMode = useWizardStore((state) => state.demoMode);
+  const liveDemo = useWizardStore((state) => state.liveDemo);
   const telemetry = useWizardStore((state) => state.telemetry);
   const setStageTelemetry = useWizardStore((state) => state.setStageTelemetry);
 
@@ -155,7 +156,7 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
           const response = await fetch('/api/generate-script', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ product, variant: regenerateVariant, demoMode }),
+            body: JSON.stringify({ product, variant: regenerateVariant, demoMode, liveDemo }),
             signal: controller.signal
           });
 
@@ -214,7 +215,7 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
       generate();
       return;
     }
-  }, [script, scriptError, product, setScript, regenerateVariant, demoMode, onStatusChange, setStageTelemetry]);
+  }, [script, scriptError, product, setScript, regenerateVariant, demoMode, liveDemo, onStatusChange, setStageTelemetry]);
 
   const handleRegenerate = async () => {
     setIsRegenerating(true);

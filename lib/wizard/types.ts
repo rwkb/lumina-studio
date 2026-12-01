@@ -38,6 +38,9 @@ export interface GenerationMetadata {
   textFulfillment?: 'fulfilled' | 'partial' | 'unavailable';
   textUnsupported?: readonly string[];
   tts?: { status: 'unavailable' | 'configured'; error?: string };
+  liveDemo?: boolean;
+  disclosure?: string;
+  proxyUrl?: string;
 }
 export interface StageTelemetry extends GenerationMetadata { startedAt?: string; }
 export type WizardTelemetry = Partial<Record<'script' | 'keyframes' | 'video' | 'assembly', StageTelemetry>>;
@@ -45,6 +48,6 @@ export type WizardTelemetry = Partial<Record<'script' | 'keyframes' | 'video' | 
 export interface ProductDraft { imageUrl: string | null; imageSource: ImageSource | null; name: string; description: string; platform: Platform; style: StylePreset; brandNotes: string; duration: VideoDuration; language: Language; custom?: CustomOutput; }
 export interface VideoScript extends Partial<GenerationMetadata> { hook: string; body: string; cta: string; voiceover: string; seedancePrompt: string; caption: string; hashtags: string; }
 export interface Keyframe extends Partial<GenerationMetadata> { id: string; label: KeyframeLabel; imageUrl: string; }
-export interface GeneratedVideo extends Partial<GenerationMetadata> { artifactId?: string; posterArtifactId?: string; kind?: 'scene' | 'assembly'; id: string; title: string; platform: Platform; posterUrl: string; videoUrl: string; caption: string; hashtags: string; createdAt: string; }
+export interface GeneratedVideo extends Partial<GenerationMetadata> { artifactId?: string; posterArtifactId?: string; proxyUrl?: string; proxyPosterUrl?: string; kind?: 'scene' | 'assembly'; id: string; title: string; platform: Platform; posterUrl: string; videoUrl: string; caption: string; hashtags: string; createdAt: string; }
 export type LibraryStatus = 'Ready' | 'Processing' | 'Draft';
 export interface LibraryItem { id: string; title: string; platform: Platform; createdAt: string; status: LibraryStatus; thumbnailUrl: string; }

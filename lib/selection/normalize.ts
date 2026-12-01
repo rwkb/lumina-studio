@@ -14,6 +14,10 @@ function text(value: unknown, max: number): string { return typeof value === 'st
 function id(value: unknown): string | undefined { return typeof value === 'string' && ID_PATTERN.test(value) ? value : undefined; }
 function hasSignedQuery(value: string): boolean { return /[?&](?:X-Amz-[^=]+|sig|signature|token)=/i.test(value); }
 function persistedUrl(value: unknown): string | null { return typeof value === 'string' && value.length > 0 && value.length <= 8192 && !hasSignedQuery(value) ? value : null; }
+function persistedProxyUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 8192) return null;
+  try { const parsed = new URL(value, 'https://seedreel.invalid'); return parsed.pathname === '/api/live-media' && parsed.searchParams.has('url') ? value : null; } catch { return null; }
+}
 function validUrl(value: unknown): value is string { return persistedUrl(value) !== null; }
 function normalizeProduct(value: unknown, defaults: ProductDraft): ProductDraft {
   const saved = value && typeof value === 'object' ? value as Record<string, unknown> : {};
@@ -35,9 +39,9 @@ function normalizeScript(value: unknown): VideoScript | null {
 function normalizeKeyframes(value: unknown): Keyframe[] {
   if (!Array.isArray(value)) return []; const frames: Keyframe[] = []; const seen = new Set<string>();
   for (const entry of value) {
-    if (!entry || typeof entry !== 'object') continue; const frame = entry as Record<string, unknown>; const frameId = id(frame.id); const label = frame.label as string;
-    if (!frameId || !KEYFRAME_LABELS.includes(label as Keyframe['label']) || !validUrl(frame.imageUrl) || seen.has(frameId)) continue;
-    seen.add(frameId); frames.push({ id: frameId, label: label as Keyframe['label'], imageUrl: frame.imageUrl as string, ...(frame.source === 'byteplus' || frame.source === 'fallback' ? { source: frame.source } : {}), ...(typeof frame.status === 'string' ? { status: frame.status as Keyframe['status'] } : {}) });
+    if (!entry || typeof entry !== 'object') continue; const frame = entry as Record<string, unknown>; const frameId = id(frame.id); const label = frame.label as string; const imageUrl = validUrl(frame.imageUrl) ? frame.imageUrl as string : persistedProxyUrl(frame.proxyUrl);
+    if (!frameId || !KEYFRAME_LABELS.includes(label as Keyframe['label']) || !imageUrl || seen.has(frameId)) continue;
+    seen.add(frameId); frames.push({ id: frameId, label: label as Keyframe['label'], imageUrl, ...(persistedProxyUrl(frame.proxyUrl) ? { proxyUrl: persistedProxyUrl(frame.proxyUrl) as string } : {}), ...(frame.source === 'byteplus' || frame.source === 'fallback' ? { source: frame.source } : {}), ...(typeof frame.status === 'string' ? { status: frame.status as Keyframe['status'] } : {}) });
   }
   return frames.sort((a, b) => KEYFRAME_LABELS.indexOf(a.label) - KEYFRAME_LABELS.indexOf(b.label));
 }
@@ -50,11 +54,13 @@ function normalizeVideo(value: unknown): GeneratedVideo | null {
   const source = item.source === 'byteplus' || item.source === 'fallback' ? item.source : 'fallback';
   const posterUrl = persistedUrl(item.posterUrl) || '';
   const videoUrl = item.videoUrl.length <= 8192 && !hasSignedQuery(item.videoUrl) ? item.videoUrl : '';
+  const proxyUrl = typeof item.proxyUrl === 'string' && item.proxyUrl.length <= 8192 ? item.proxyUrl : '';
+  const proxyPosterUrl = typeof item.proxyPosterUrl === 'string' && item.proxyPosterUrl.length <= 8192 ? item.proxyPosterUrl : '';
   // A configured record without its owned media is not a usable partial result.
-  // Returning null lets the caller clear the complete dependent graph atomically.
-  if (source === 'byteplus' && (!videoUrl || !posterUrl)) return null;
-  const video: GeneratedVideo = { id: item.id as string, title: text(item.title, 200), platform: item.platform as Platform, posterUrl, videoUrl, caption: text(item.caption, 8000), hashtags: text(item.hashtags, 8000), createdAt: item.createdAt as string, source, ...(typeof item.status === 'string' ? { status: item.status as GeneratedVideo['status'] } : {}) };
-  if (isStaleGeneratedUrl(video.videoUrl)) {
+  // Live-demo records may retain an application proxy after their provider URL expires.
+  if (source === 'byteplus' && ((!videoUrl && !proxyUrl) || (!posterUrl && !proxyPosterUrl))) return null;
+  const video: GeneratedVideo = { id: item.id as string, title: text(item.title, 200), platform: item.platform as Platform, posterUrl, videoUrl, caption: text(item.caption, 8000), hashtags: text(item.hashtags, 8000), createdAt: item.createdAt as string, source, ...(proxyUrl ? { proxyUrl } : {}), ...(proxyPosterUrl ? { proxyPosterUrl } : {}), ...(typeof item.status === 'string' ? { status: item.status as GeneratedVideo['status'] } : {}) };
+  if (isStaleGeneratedUrl(video.videoUrl || video.proxyUrl || '')) {
     if (source === 'byteplus') return null;
     video.videoUrl = FALLBACK_VIDEO_URL;
     video.status = 'fallback';
@@ -74,9 +80,9 @@ export function normalizePersistedState<T extends PersistedWizardState>(saved: u
   const hasInvalidPersistedVideo = Array.isArray(persisted.generatedVideos) && persisted.generatedVideos.some((item) => {
     if (!item || typeof item !== 'object') return false;
     const video = item as Record<string, unknown>;
-    return video.source === 'byteplus' && (typeof video.videoUrl !== 'string' || !video.videoUrl || hasSignedQuery(video.videoUrl) || typeof video.posterUrl !== 'string' || !video.posterUrl || hasSignedQuery(video.posterUrl));
+    return video.source === 'byteplus' && (((typeof video.videoUrl !== 'string' || !video.videoUrl) && (typeof video.proxyUrl !== 'string' || !video.proxyUrl)) || (typeof video.videoUrl === 'string' && hasSignedQuery(video.videoUrl)) || ((typeof video.posterUrl !== 'string' || !video.posterUrl) && (typeof video.proxyPosterUrl !== 'string' || !video.proxyPosterUrl)) || (typeof video.posterUrl === 'string' && hasSignedQuery(video.posterUrl)));
   });
-  const hasInvalidPersistedKeyframe = Array.isArray(persisted.keyframes) && persisted.keyframes.some((item) => item && typeof item === 'object' && typeof (item as Record<string, unknown>).imageUrl === 'string' && hasSignedQuery((item as Record<string, unknown>).imageUrl as string));
+  const hasInvalidPersistedKeyframe = Array.isArray(persisted.keyframes) && persisted.keyframes.some(item => item && typeof item === 'object' && typeof (item as Record<string, unknown>).imageUrl === 'string' && hasSignedQuery((item as Record<string, unknown>).imageUrl as string) && typeof (item as Record<string, unknown>).proxyUrl !== 'string');
   const invalidScriptChain = !script;
   const invalidKeyframeChain = !invalidScriptChain && (hasInvalidPersistedKeyframe || (keyframes.length > 0 && selectedKeyframeIds.length < 2));
   const unreferencedJob = Boolean(rawJobId && !rawTelemetry.video && generatedVideos.length === 0);
@@ -96,7 +102,7 @@ export function normalizePersistedState<T extends PersistedWizardState>(saved: u
     ? rawArtifacts.filter((artifact) => artifact.kind === 'source-image' && artifact.artifactId === effectiveSourceArtifactId)
     : rawArtifacts;
   const effectiveTelemetry = clearGeneratedState ? {} : rawTelemetry;
-  const state = { ...current, ...persisted, version: 1, currentStep: Math.min(5, Math.max(1, Number(persisted.currentStep) || earliest)) as WizardStep, product, script: invalidScriptChain ? null : script, keyframes: effectiveKeyframes, selectedKeyframeIds: effectiveSelectedKeyframeIds, generatedVideos: effectiveVideos, demoMode: persisted.demoMode === true, projectId, jobId: effectiveJobId, sourceArtifactId: effectiveSourceArtifactId, artifacts: effectiveArtifacts, telemetry: effectiveTelemetry } as T;
+  const state = { ...current, ...persisted, version: 1, currentStep: Math.min(5, Math.max(1, Number(persisted.currentStep) || earliest)) as WizardStep, product, script: invalidScriptChain ? null : script, keyframes: effectiveKeyframes, selectedKeyframeIds: effectiveSelectedKeyframeIds, generatedVideos: effectiveVideos, demoMode: persisted.demoMode === true, liveDemo: false, projectId, jobId: effectiveJobId, sourceArtifactId: effectiveSourceArtifactId, artifacts: effectiveArtifacts, telemetry: effectiveTelemetry } as T;
   const normalizedState = state as T & { currentStep: WizardStep };
   if (normalizedState.currentStep > earliest) normalizedState.currentStep = earliest;
   return { state: normalizedState as T, issues };

@@ -16,6 +16,7 @@ interface ProductImageFieldProps {
   projectId?: string;
   ensureProjectId: () => string;
   demoMode: boolean;
+  liveDemo: boolean;
   onChange: (imageUrl: string, source: ImageSource, sourceArtifactId?: string) => void;
   onClear: () => void;
 }
@@ -42,8 +43,8 @@ async function completeSourceArtifact(artifactId: string, outcome: 'ready' | 'fa
   }
 }
 
-async function uploadSourceArtifact(dataUrl: string, demoMode: boolean, projectId?: string): Promise<string | undefined> {
-  if (demoMode) return undefined;
+async function uploadSourceArtifact(dataUrl: string, demoMode: boolean, liveDemo: boolean, projectId?: string): Promise<string | undefined> {
+  if (demoMode || liveDemo) return undefined;
   try {
     const blob = await fetch(dataUrl).then((response) => response.blob());
     const response = await fetch('/api/artifacts/upload', {
@@ -74,8 +75,8 @@ async function uploadSourceArtifact(dataUrl: string, demoMode: boolean, projectI
   }
 }
 
-async function uploadSourceLink(sourceUrl: string, demoMode: boolean, projectId?: string): Promise<{ artifactId?: string; configured: boolean; error?: string }> {
-  if (demoMode) return { configured: false };
+async function uploadSourceLink(sourceUrl: string, demoMode: boolean, liveDemo: boolean, projectId?: string): Promise<{ artifactId?: string; configured: boolean; error?: string }> {
+  if (demoMode || liveDemo) return { configured: false };
   try {
     const response = await fetch('/api/artifacts/upload', {
       method: 'POST',
@@ -97,7 +98,7 @@ async function uploadSourceLink(sourceUrl: string, demoMode: boolean, projectId?
   }
 }
 
-export function ProductImageField({ imageUrl, projectId, ensureProjectId, demoMode, onChange, onClear }: ProductImageFieldProps) {
+export function ProductImageField({ imageUrl, projectId, ensureProjectId, demoMode, liveDemo, onChange, onClear }: ProductImageFieldProps) {
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [linkDraft, setLinkDraft] = useState('');
@@ -120,11 +121,11 @@ export function ProductImageField({ imageUrl, projectId, ensureProjectId, demoMo
       if (!file) return;
 
       setIsProcessing(true);
-      const uploadProjectId = projectId || ensureProjectId();
+      const uploadProjectId = liveDemo ? undefined : projectId || ensureProjectId();
       fileToResizedDataUrl(file)
         .then(async (dataUrl) => {
           setPreviewFailed(false);
-          const sourceArtifactId = await uploadSourceArtifact(dataUrl, demoMode, uploadProjectId);
+          const sourceArtifactId = await uploadSourceArtifact(dataUrl, demoMode, liveDemo, uploadProjectId);
           onChange(dataUrl, 'upload', sourceArtifactId);
         })
         .catch((cause: Error) => setError(cause.message))
@@ -140,9 +141,9 @@ export function ProductImageField({ imageUrl, projectId, ensureProjectId, demoMo
     }
     setError(null);
     setIsProcessing(true);
-    const uploadProjectId = projectId || ensureProjectId();
+    const uploadProjectId = liveDemo ? undefined : projectId || ensureProjectId();
     try {
-      const uploaded = await uploadSourceLink(trimmed, demoMode, uploadProjectId);
+      const uploaded = await uploadSourceLink(trimmed, demoMode, liveDemo, uploadProjectId);
       if (uploaded.error) {
         setError(uploaded.error);
         return;

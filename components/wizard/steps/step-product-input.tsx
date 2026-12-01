@@ -35,6 +35,7 @@ export function StepProductInput({ onNavigate }: StepProductInputProps) {
   const product = useWizardStore((state) => state.product);
   const updateProduct = useWizardStore((state) => state.updateProduct);
   const demoMode = useWizardStore((state) => state.demoMode);
+  const liveDemo = useWizardStore((state) => state.liveDemo);
   const [availability, setAvailability] = useState<SelectionAvailability | null>(null);
   const [availabilityLoading, setAvailabilityLoading] = useState(true);
   const [availabilityError, setAvailabilityError] = useState(false);
@@ -42,7 +43,7 @@ export function StepProductInput({ onNavigate }: StepProductInputProps) {
     const controller = new AbortController();
     setAvailabilityLoading(true);
     setAvailabilityError(false);
-    fetchSelectionAvailability(demoMode, controller.signal)
+    fetchSelectionAvailability(demoMode, controller.signal, liveDemo)
       .then((value) => {
         if (value.contractVersion !== SELECTION_CONTRACT_VERSION) throw new Error('contract version mismatch');
         setAvailability(value);
@@ -52,7 +53,7 @@ export function StepProductInput({ onNavigate }: StepProductInputProps) {
       })
       .finally(() => setAvailabilityLoading(false));
     return () => controller.abort();
-  }, [demoMode]);
+  }, [demoMode, liveDemo]);
   const configuredChoiceDisabled = !demoMode && (availabilityLoading || availabilityError || availability?.contractVersion !== SELECTION_CONTRACT_VERSION);
   const profileForPlatform = (platform: Platform) => PLATFORM_PROFILES.find((profile) => profile.label === platform);
   const profileBlocked = (platform: Platform) => {
@@ -97,6 +98,7 @@ export function StepProductInput({ onNavigate }: StepProductInputProps) {
           projectId={projectId}
           ensureProjectId={ensureProjectId}
           demoMode={demoMode}
+          liveDemo={liveDemo}
           onChange={handleImageChange}
           onClear={() => {
             updateProduct({ imageUrl: null, imageSource: null });

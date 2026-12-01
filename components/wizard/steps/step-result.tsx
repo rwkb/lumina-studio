@@ -61,10 +61,23 @@ export function StepResult({ onNavigate }: StepResultProps) {
     return filter?.platform === item.platform;
   });
 
-  const handleDownload = () => {
-    // TODO: BACKEND - Replace with actual video download from BytePlus CDN
-    if (latestVideo?.videoUrl) {
-      window.open(latestVideo.videoUrl, '_blank');
+  const handleDownload = async () => {
+    const candidates = [latestVideo?.videoUrl, latestVideo?.proxyUrl].filter((value): value is string => Boolean(value));
+    for (const url of candidates) {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) continue;
+        const blob = await response.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = `${(latestVideo?.title || product.name || 'generated-video').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'generated-video'}.mp4`;
+        link.click();
+        URL.revokeObjectURL(objectUrl);
+        return;
+      } catch {
+        // Try the application proxy when a provider URL rejects browser fetches.
+      }
     }
   };
 
@@ -102,6 +115,10 @@ export function StepResult({ onNavigate }: StepResultProps) {
                   controls
                   playsInline
                   onError={(e) => {
+                    if (latestVideo.source === 'byteplus' && latestVideo.proxyUrl && e.currentTarget.src !== latestVideo.proxyUrl) {
+                      e.currentTarget.src = latestVideo.proxyUrl;
+                      return;
+                    }
                     if (latestVideo.source === 'byteplus') return;
                     // Apply the local fallback at most once to prevent fallback loops.
                     if (e.currentTarget.dataset.fallbackApplied === 'true') return;
@@ -189,7 +206,7 @@ export function StepResult({ onNavigate }: StepResultProps) {
               Video Library
             </h3>
             <p className="mt-1 text-sm text-ink-500">
-              All your created videos in one place
+              Browser-local Result &amp; Library archive. Live media is best-effort and may expire.
             </p>
           </div>
 

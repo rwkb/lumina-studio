@@ -16,6 +16,7 @@ import { StepGenerate } from './steps/step-generate';
 import { StepResult } from './steps/step-result';
 import { MIN_SELECTED_KEYFRAMES, isProductComplete, useWizardStore } from '@/lib/wizard/store';
 import { STEP_LABELS } from '@/lib/wizard/options';
+import { fetchSelectionAvailability } from '@/lib/wizard/api/selection-availability';
 import type { ProductDraft, VideoScript, WizardStep } from '@/lib/wizard/types';
 
 function getFurthestValidStep(
@@ -44,8 +45,10 @@ export function WizardShell() {
   const selectedKeyframeIds = useWizardStore((state) => state.selectedKeyframeIds);
   const generatedVideos = useWizardStore((state) => state.generatedVideos);
   const demoMode = useWizardStore((state) => state.demoMode);
+  const liveDemo = useWizardStore((state) => state.liveDemo);
   const telemetry = useWizardStore((state) => state.telemetry);
   const setDemoMode = useWizardStore((state) => state.setDemoMode);
+  const setLiveDemo = useWizardStore((state) => state.setLiveDemo);
   const goToStep = useWizardStore((state) => state.goToStep);
   const resetWizard = useWizardStore((state) => state.resetWizard);
 
@@ -54,10 +57,32 @@ export function WizardShell() {
   const [textStatus, setTextStatus] = useState<APIStatus>('idle');
   const [imageStatus, setImageStatus] = useState<APIStatus>('idle');
   const [videoStatus, setVideoStatus] = useState<APIStatus>('idle');
+  const [liveDemoAvailable, setLiveDemoAvailable] = useState(false);
 
   useEffect(() => {
     setIsReady(true);
   }, []);
+
+  useEffect(() => {
+    const optedIn = new URLSearchParams(window.location.search).get('liveDemo') === '1';
+    if (!optedIn) {
+      setLiveDemo(false);
+      setLiveDemoAvailable(false);
+      return;
+    }
+    const controller = new AbortController();
+    fetchSelectionAvailability(false, controller.signal, true)
+      .then((availability) => {
+        const available = availability.liveDemoAvailable === true;
+        setLiveDemoAvailable(available);
+        setLiveDemo(available);
+      })
+      .catch(() => {
+        setLiveDemoAvailable(false);
+        setLiveDemo(false);
+      });
+    return () => controller.abort();
+  }, [setLiveDemo]);
 
   const furthestValidStep = getFurthestValidStep(
     product,
@@ -109,7 +134,10 @@ export function WizardShell() {
           <SADemoTelemetry
             telemetry={telemetry}
             demoMode={demoMode}
+            liveDemo={liveDemo}
+            liveDemoAvailable={liveDemoAvailable}
             onDemoModeChange={setDemoMode}
+            onLiveDemoChange={setLiveDemo}
           />
         </div>
         

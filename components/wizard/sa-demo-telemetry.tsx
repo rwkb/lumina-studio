@@ -20,7 +20,10 @@ const STAGES = [
 interface SADemoTelemetryProps {
   telemetry: WizardTelemetry;
   demoMode: boolean;
+  liveDemo: boolean;
+  liveDemoAvailable: boolean;
   onDemoModeChange: (enabled: boolean) => void;
+  onLiveDemoChange: (enabled: boolean) => void;
 }
 
 function StageDetails({ stage }: { stage?: StageTelemetry }) {
@@ -80,6 +83,9 @@ export function SADemoTelemetry({
   telemetry,
   demoMode,
   onDemoModeChange,
+  liveDemo,
+  liveDemoAvailable,
+  onLiveDemoChange,
 }: SADemoTelemetryProps) {
   return (
     <Collapsible className="mt-3 rounded-xl border border-border bg-white/80">
@@ -89,22 +95,41 @@ export function SADemoTelemetry({
           SA Demo Telemetry
           <ChevronDown className="h-4 w-4 text-ink-400 transition-transform group-data-[state=open]:rotate-180" />
         </CollapsibleTrigger>
-        <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-ink-600">
-          Cached/Demo Fallback Mode
-          <Switch
-            checked={demoMode}
-            onCheckedChange={onDemoModeChange}
-            aria-label="Enable Cached/Demo Fallback Mode"
-          />
-        </label>
+        <div className="flex flex-wrap items-center gap-4">
+          {liveDemoAvailable && (
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-ink-600">
+              Live Model Demo (BytePlus)
+              <Switch
+                checked={liveDemo}
+                onCheckedChange={onLiveDemoChange}
+                disabled={demoMode}
+                aria-label="Enable BytePlus Live Model Demo"
+              />
+            </label>
+          )}
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-ink-600">
+            Cached/Demo Fallback Mode
+            <Switch
+              checked={demoMode}
+              onCheckedChange={onDemoModeChange}
+              aria-label="Enable Cached/Demo Fallback Mode"
+            />
+          </label>
+        </div>
       </div>
       <CollapsibleContent className="border-t border-border px-4 pb-4 pt-3">
         <p className="mb-3 text-xs text-ink-500">
           {demoMode
             ? 'Provider calls are bypassed. Local cached media is used for a predictable demo.'
-            : 'Provider stages run when credentials and optional tools are configured.'}
+            : liveDemo
+              ? 'BytePlus live mode is enabled. Calls consume provider quota; media and Result & Library entries are browser-local and may expire.'
+              : 'Provider stages run when credentials and optional tools are configured.'}
         </p>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mb-3 flex flex-wrap gap-2 text-xs font-medium">
+            <span className="rounded-full bg-sky-100 px-2 py-1 text-sky-800">Mode: {liveDemo ? 'BytePlus live' : demoMode ? 'Cached/demo fallback' : 'Configured/local'}</span>
+            {liveDemo && <span className="rounded-full bg-amber-100 px-2 py-1 text-amber-800">Quota calls · browser-local, expiring media</span>}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {STAGES.map((stage) => (
             <div key={stage.key} className="rounded-lg border border-border/80 bg-background p-3">
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-500">
