@@ -13,7 +13,15 @@ function baseUrl(value) {
     return url.toString().replace(/\/$/, '');
   } catch { throw new SmokeError('prerequisite', 'IGA_PREVIEW_URL must be an HTTPS URL without credentials or a fragment.'); }
 }
-function endpoint(base, path) { return new URL(path, `${base}/`).toString(); }
+function endpoint(base, path) {
+  const preview = new URL(base);
+  const target = new URL(path, `${preview.origin}/`);
+  for (const key of ['iga_token', 'iga_time']) {
+    const value = preview.searchParams.get(key);
+    if (value) target.searchParams.set(key, value);
+  }
+  return target.toString();
+}
 function publicError(value) {
   if (value?.error?.code && typeof value.error.code === 'string') return value.error.code;
   return 'public_error';

@@ -83,11 +83,13 @@ describe('direct live-demo routes', () => {
       if (url.endsWith('/contents/generations/tasks/task-live-1')) return new Response(JSON.stringify({ status: 'succeeded', output: { url: 'https://cdn.bytepluses.com/final.mp4' } }), { status: 200 });
       throw new Error(`unexpected network call: ${url}`);
     });
-    const created = await generateVideo(request('/api/generate-video', { product, script, keyframes, liveDemo: true }));
+    const created = await generateVideo(request('/api/generate-video?iga_token=preview-token&iga_time=123', { product, script, keyframes, liveDemo: true }));
     const createdBody = await created.json();
     expect(created.status).toBe(202);
     expect(createdBody.taskId).toBe('task-live-1');
     expect(createdBody.statusUrl).toContain('liveDemo=true');
+    expect(createdBody.statusUrl).toContain('iga_token=preview-token');
+    expect(createdBody.statusUrl).toContain('iga_time=123');
     const status = await getJob(new NextRequest(createdBody.statusUrl), { params: { jobId: 'task-live-1' } });
     const statusBody = await status.json();
     expect(status.status).toBe(200);

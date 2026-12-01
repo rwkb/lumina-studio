@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { FALLBACK_VIDEO_URL } from '@/lib/wizard/fallback-data';
 import { createLiveSeedanceTask } from '@/lib/api/byteplus-client';
-import { validateProviderMediaUrl, LiveMediaError, liveMediaErrorResponse } from '@/lib/live-demo/media';
+import { validateProviderMediaUrl, LiveMediaError, liveMediaErrorResponse, copyLivePreviewAuthQuery } from '@/lib/live-demo/media';
 import { getPlatformAdapter } from '@/lib/platform';
 import { isAdapterError } from '@/lib/platform/adapters';
 import { getPlatformConfig, isConfiguredBytePlus } from '@/lib/platform/config';
@@ -45,6 +45,7 @@ export async function POST(request: NextRequest) {
       const duration = selection.durationSeconds as 15 | 30 | 60;
       const task = await createLiveSeedanceTask({ prompt: script.seedancePrompt, imageUrl: imageUrl.toString(), duration, resolution: profile.output.aspectRatio === '9:16' ? '720p' : '720p' });
       const statusUrl = new URL(`/api/jobs/${encodeURIComponent(task.taskId)}`, request.url);
+      copyLivePreviewAuthQuery(request.url, statusUrl);
       statusUrl.searchParams.set('liveDemo', 'true');
       return NextResponse.json({ success: false, jobId: task.taskId, taskId: task.taskId, status: 'queued', source: 'byteplus', platformMode: 'byteplus', statusUrl: statusUrl.toString(), liveDemo: true, disclosure: 'Live demo output uses provider URLs and is not a durable cross-user archive.', requestId, elapsedMs: Date.now() - startedAt, metadata: { source: 'byteplus', platformMode: 'byteplus', status: 'queued', taskId: task.taskId, liveDemo: true, disclosure: 'Live demo output uses provider URLs and is not a durable cross-user archive.' } }, { status: 202 });
     }

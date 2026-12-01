@@ -53,8 +53,17 @@ export function validateSourceImageUrl(value: string): URL {
   return parsed;
 }
 
+export function copyLivePreviewAuthQuery(sourceUrl: string, targetUrl: URL): void {
+  const source = new URL(sourceUrl);
+  for (const key of ['iga_token', 'iga_time']) {
+    const value = source.searchParams.get(key);
+    if (value) targetUrl.searchParams.set(key, value);
+  }
+}
+
 export function liveMediaProxyUrl(requestUrl: string, providerUrl: string, kind: 'image' | 'video' = 'video'): string {
   const url = new URL('/api/live-media', requestUrl);
+  copyLivePreviewAuthQuery(requestUrl, url);
   url.searchParams.set('url', providerUrl);
   url.searchParams.set('type', kind);
   return url.toString();

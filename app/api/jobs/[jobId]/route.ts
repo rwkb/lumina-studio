@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { BytePlusClientError, readLiveSeedanceTask } from '@/lib/api/byteplus-client';
-import { liveMediaErrorResponse, liveMediaProxyUrl, LiveMediaError, validateProviderMediaUrl } from '@/lib/live-demo/media';
+import { liveMediaErrorResponse, liveMediaProxyUrl, LiveMediaError, validateProviderMediaUrl, copyLivePreviewAuthQuery } from '@/lib/live-demo/media';
 import { isAdapterError } from '@/lib/platform/adapters';
 import { getPlatformConfig } from '@/lib/platform/config';
 import { getPlatformAdapter } from '@/lib/platform';
@@ -21,6 +21,9 @@ export async function GET(
   if (config.liveDemo) {
     try {
       const result = await readLiveSeedanceTask(jobId);
+      const statusUrl = new URL(`/api/jobs/${encodeURIComponent(jobId)}`, request.url);
+      copyLivePreviewAuthQuery(request.url, statusUrl);
+      statusUrl.searchParams.set('liveDemo', 'true');
       const response: Record<string, unknown> = {
         jobId,
         taskId: result.taskId,
@@ -30,7 +33,7 @@ export async function GET(
         liveDemo: true,
         requestId,
         elapsedMs: Date.now() - startedAt,
-        statusUrl: new URL(`/api/jobs/${encodeURIComponent(jobId)}?liveDemo=true`, request.url).toString(),
+        statusUrl: statusUrl.toString(),
         metadata: { source: 'byteplus', platformMode: 'byteplus', taskId: result.taskId, liveDemo: true, disclosure: 'Live demo output uses provider URLs and is not a durable cross-user archive.' },
       };
       if (result.status === 'succeeded' && result.videoUrl) {

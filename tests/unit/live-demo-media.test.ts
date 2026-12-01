@@ -15,7 +15,10 @@ describe('live-demo media boundary', () => {
   it('rejects credentials and private hosts without exposing a provider URL as a proxy target', async () => {
     await expect(validateProviderMediaUrl('https://user:pass@cdn.bytepluses.com/video.mp4')).rejects.toMatchObject({ code: 'unsafe_host' });
     await expect(validateProviderMediaUrl('https://127.0.0.1/video.mp4')).rejects.toMatchObject({ code: 'unsafe_host' });
-    expect(liveMediaProxyUrl('https://preview.example/create', 'https://cdn.bytepluses.com/video.mp4')).toContain('/api/live-media?');
+    const proxy = liveMediaProxyUrl('https://preview.example/create?iga_token=preview-token&iga_time=123', 'https://cdn.bytepluses.com/video.mp4');
+    expect(proxy).toContain('/api/live-media?');
+    expect(proxy).toContain('iga_token=preview-token');
+    expect(proxy).toContain('iga_time=123');
   });
 
   it('allows only bounded browser media content types', () => {
