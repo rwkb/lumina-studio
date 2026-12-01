@@ -1,6 +1,8 @@
 /** Capability-gated dispatch for configured jobs and explicit preview output for demo/local modes. */
 import { NextRequest, NextResponse } from 'next/server';
 import { FALLBACK_VIDEO_URL } from '@/lib/wizard/fallback-data';
+import { createLiveSeedanceTask } from '@/lib/api/byteplus-client';
+import { validateProviderMediaUrl, LiveMediaError, liveMediaErrorResponse } from '@/lib/live-demo/media';
 import { getPlatformAdapter } from '@/lib/platform';
 import { isAdapterError } from '@/lib/platform/adapters';
 import { getPlatformConfig, isConfiguredBytePlus } from '@/lib/platform/config';
@@ -30,11 +32,22 @@ export async function POST(request: NextRequest) {
     if (hasConflictingVideoOverride(raw)) return publicErrorResponse(requestId, startedAt, 'selection_conflict', 'Duration and resolution are resolved from the selected contract.', 400, responseMode);
     const parsed = videoRequestSchema.safeParse(raw);
     if (!parsed.success) return publicErrorResponse(requestId, startedAt, 'invalid_selection', 'The selected product, script, or keyframes are invalid.', 400, responseMode);
-    const { keyframes, product, script, demoMode, projectId, sourceArtifactId } = parsed.data;
+    const { keyframes, product, script, demoMode, liveDemo, projectId, sourceArtifactId } = parsed.data;
     const selection = resolveSelection(selectionFields(product));
-    const config = getPlatformConfig({ demoMode }); responseMode = config.mode;
+    const config = getPlatformConfig({ demoMode, liveDemo }); responseMode = config.mode;
     const gate = selectionGate(selection, config.mode, 'video');
     if (gate) return publicErrorResponse(requestId, startedAt, gate.code, gate.message, gate.status, config.mode);
+    if (liveDemo && !config.liveDemo) return publicErrorResponse(requestId, startedAt, 'live_demo_unavailable', 'Live demo mode is not enabled for this preview.', 503, config.mode);
+    if (config.liveDemo) {
+      const firstKeyframe = keyframes[0];
+      const imageUrl = await validateProviderMediaUrl(firstKeyframe.imageUrl, 'image');
+      const profile = getPlatformProfileByLabel(selection.platform);
+      const duration = selection.durationSeconds as 15 | 30 | 60;
+      const task = await createLiveSeedanceTask({ prompt: script.seedancePrompt, imageUrl: imageUrl.toString(), duration, resolution: profile.output.aspectRatio === '9:16' ? '720p' : '720p' });
+      const statusUrl = new URL(`/api/jobs/${encodeURIComponent(task.taskId)}`, request.url);
+      statusUrl.searchParams.set('liveDemo', 'true');
+      return NextResponse.json({ success: false, jobId: task.taskId, taskId: task.taskId, status: 'queued', source: 'byteplus', platformMode: 'byteplus', statusUrl: statusUrl.toString(), liveDemo: true, disclosure: 'Live demo output uses provider URLs and is not a durable cross-user archive.', requestId, elapsedMs: Date.now() - startedAt, metadata: { source: 'byteplus', platformMode: 'byteplus', status: 'queued', taskId: task.taskId, liveDemo: true, disclosure: 'Live demo output uses provider URLs and is not a durable cross-user archive.' } }, { status: 202 });
+    }
     if (config.mode === 'byteplus') {
       if (!isConfiguredBytePlus(config)) return publicErrorResponse(requestId, startedAt, 'provider_capability_unverified', config.configurationError || 'Configured video generation is unavailable.', 503, config.mode);
       const provider = await loadSeedanceCapabilities();
@@ -64,6 +77,10 @@ export async function POST(request: NextRequest) {
     const demo = buildDemoResult(selection, product as ProductDraft, { platformMode: config.mode === 'demo' ? 'demo' : 'local' });
     return NextResponse.json({ success: false, videos: demo.videos, source: demo.source, platformMode: config.mode, status: demo.status, error: 'Preview-only generic media; selected output fulfillment is unavailable.', requestId, elapsedMs: Date.now() - startedAt, assembly: { videoUrl: FALLBACK_VIDEO_URL, source: demo.source, status: demo.status, tts: demo.metadata.tts }, metadata: { ...demo.metadata, requestId, elapsedMs: Date.now() - startedAt } });
   } catch (error) {
+    if (error instanceof LiveMediaError) {
+      const mapped = liveMediaErrorResponse(error);
+      return publicErrorResponse(requestId, startedAt, mapped.code, mapped.message, mapped.status, responseMode);
+    }
     if (isBoundedBodyError(error)) return publicErrorResponse(requestId, startedAt, 'invalid_body', error.message, 400, responseMode);
     if (isAdapterError(error)) return publicErrorResponse(requestId, startedAt, 'generation_failed', error.publicMessage, error.statusCode, responseMode);
     return publicErrorResponse(requestId, startedAt, responseMode === 'byteplus' ? 'generation_failed' : 'fallback_unavailable', responseMode === 'byteplus' ? 'Configured video generation failed.' : 'Failed to generate video.', responseMode === 'byteplus' ? 503 : 500, responseMode);

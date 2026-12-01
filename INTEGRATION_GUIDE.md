@@ -14,9 +14,15 @@ The five-step wizard remains unchanged visually:
 
 The worker boundary (`lib/platform/worker/video-job.ts`) owns ordered Seedance calls, provider task metadata, bounded retries supplied by the server client, media trust checks, FFmpeg assembly, TTS-unavailable metadata, and artifact publication. Configured records contain signed TOS/CDN URLs or no URL until delivery is ready. Provider URLs and credentials never become browser artifact identities.
 
+## Direct live-demo mode
+
+The explicit live-demo path is a separate, opt-in preview contract. A request must send `liveDemo: true`, and the server must set `BYTEPLUS_LIVE_DEMO_ENABLED=true`; otherwise the request stays on the existing demo/local or configured control-plane path. Live mode calls Seed LLM and Seedream directly, creates one Seedance task from the first selected keyframe, and polls that task through `/api/jobs/{taskId}?liveDemo=true`. It does not call FaaS, RDS, TOS, CDN, ECS, FFmpeg, or the control-plane adapter. The browser receives validated provider URLs and an `/api/live-media` proxy fallback for range playback, never `ARK_API_KEY`. Live results are browser-local and are not a durable cross-user archive.
+
+Live preview requires only the server-side `ARK_API_KEY`, `BYTEPLUS_API_BASE`, `BYTEPLUS_SEED_LLM_MODEL`, `BYTEPLUS_SEEDREAM_MODEL`, `BYTEPLUS_SEEDANCE_MODEL`, and `BYTEPLUS_LIVE_DEMO_ENABLED=true`. Provider model quota, provider media host/content-type behavior, and a public HTTPS source-image URL remain manual prerequisites. The live path is intentionally unavailable when the server flag is absent.
+
 ## Required control-plane contract
 
-The configured adapter expects these server-side boundaries:
+The following boundaries apply only to the existing configured `BYTEPLUS_PLATFORM_MODE=byteplus` path, not to direct live-demo mode:
 
 - `POST {controlPlane}/jobs` accepts `type`, `requestId`, `idempotencyKey`, and project metadata.
 - `POST {controlPlane}/jobs/{jobId}/dispatch` starts the worker with the validated Seedance payload.
@@ -48,21 +54,17 @@ No-credential and demo mode select the local adapter without provider, FaaS, RDS
 
 The approved live target is the linked IGA Pages project `bpgorjozwd`, from the `master` branch in the overseas scope. Deployment must use the repository's linked GitHub/IGA mechanism. This checkout does not contain an IGA CLI or another verified deployment command, so a deployment is not reported until that mechanism produces an exact preview URL.
 
-Before `npm run smoke:live`, the preview must have these deployment-side prerequisites. Values stay in the IGA secret/environment configuration and must not be copied into this repository:
+Before `npm run smoke:live`, the preview must have the direct live-demo prerequisites below. Values stay in the IGA secret/environment configuration and must not be copied into this repository:
 
-- `BYTEPLUS_PLATFORM_MODE=byteplus`, `BYTEPLUS_REGION` set to the approved overseas region, and `ARK_API_KEY`.
+- `BYTEPLUS_LIVE_DEMO_ENABLED=true`, `BYTEPLUS_REGION` set to the approved overseas region when required by the provider, and `ARK_API_KEY`.
 - `BYTEPLUS_API_BASE`, `BYTEPLUS_SEED_LLM_MODEL`, `BYTEPLUS_SEEDREAM_MODEL`, and `BYTEPLUS_SEEDANCE_MODEL` set to the verified ModelArk endpoint and models when they differ from the checked-in defaults.
-- `BYTEPLUS_CONTROL_PLANE_BASE_URL`, `BYTEPLUS_ARTIFACT_UPLOAD_BASE_URL`, and `BYTEPLUS_ARTIFACT_DELIVERY_BASE_URL` pointing to the approved control-plane and signed TOS/CDN artifact boundaries.
-- `SEEDREEL_SEEDREAM_OUTPUT_POLICY_JSON` or `SEEDREEL_SEEDREAM_OUTPUT_POLICY_FILE` containing a fresh reviewed Seedream output policy.
-- `SEEDREEL_SEEDANCE_CAPABILITIES_JSON` or `SEEDREEL_SEEDANCE_CAPABILITIES_FILE`, plus `SEEDREEL_EXECUTION_CAPABILITIES_JSON` or `SEEDREEL_EXECUTION_CAPABILITIES_FILE`, containing fresh verified manifests.
-- `SEEDREEL_ALLOW_VERIFIED_PROVIDER_DISPATCH=true`, after the provider and execution evidence has been reviewed. The application remains fail-closed without it.
-- The worker runtime must have the verified Seedance task contract, durable job continuation, signed artifact upload/delivery, FFmpeg assembly, and network access to the approved provider hosts.
+- A public HTTPS `LIVE_SMOKE_SOURCE_IMAGE_URL` supplied only when running the smoke.
 
-The smoke command requires `IGA_PREVIEW_URL` and `LIVE_SMOKE_SOURCE_IMAGE_URL` and makes real requests to `/api/artifacts/upload`, `/api/generate-script`, `/api/generate-keyframes`, `/api/generate-video`, and the returned application status URL. The source-image URL is supplied only at smoke time and is never printed or committed. It uses `projectId=bpgorjozwd`, carries the returned source-artifact ownership into keyframe/video generation, rejects `fallback` or `local` source values, polls only until a bounded deadline, and checks that keyframes, the assembled final video, and its poster resolve through scoped signed application artifact redirects. After the API checks, it seeds the existing `lumina-studio-wizard` browser persistence with the returned records and verifies that the deployed Result & Library experience renders the assembled result. It prints public status categories only. It never prints tokens or raw provider responses. `LIVE_SMOKE_DEADLINE_MS` may shorten the bounded deadline for a check; it is not a deployment credential.
+The smoke command requires `IGA_PREVIEW_URL` and `LIVE_SMOKE_SOURCE_IMAGE_URL` and makes real requests to `/api/generate-script`, `/api/generate-keyframes`, `/api/generate-video`, and the returned live application status URL with `liveDemo: true`. It uses `projectId=bpgorjozwd` only as smoke metadata, rejects `fallback` or `local` source values, polls only until a bounded deadline, and checks validated direct and proxy media URLs. After the API checks, it seeds the existing `lumina-studio-wizard` browser persistence with provider media references and verifies that the deployed Result & Library experience renders the live result. It prints public status categories only. It never prints tokens or raw provider responses. The smoke does not require source artifacts, RDS/TOS/CDN records, a worker assembly, or an artifact archive.
 
-A local build proves route shape, fail-closed behavior, and checked-in fallback compatibility only. A preview smoke proves provider calls, worker execution, signed artifact delivery, assembly, and the returned result record. Local proof must not be described as live provider success. TTS remains unavailable by design until an approved BytePlus speech product and capability evidence exist; a generated video can therefore be playable without voiceover audio.
+A local build proves route shape, fail-closed behavior, and checked-in fallback compatibility only. A preview smoke proves direct provider calls, server-side task polling, validated media delivery, and the returned browser result. Local proof must not be described as live provider success. TTS remains unavailable by design until an approved BytePlus speech product and capability evidence exist; a generated video can therefore be playable without voiceover audio.
 
-The existing Result & Library experience archives a completed result in the browser's `generatedVideos` Zustand state and renders it with the static library items. The live smoke verifies the returned signed video artifact and seeds that existing browser state to check the deployed Result & Library flow; it does not turn the API into a durable archive. Durable, multi-user archive/search semantics remain an open point beyond this feature.
+The existing Result & Library experience archives a completed result in the browser's `generatedVideos` Zustand state and renders it with the static library items. The live smoke verifies validated direct/proxy video media and seeds that existing browser state to check the deployed Result & Library flow; it does not turn the API into a durable archive. Durable, multi-user archive/search semantics remain an open point beyond this feature.
 
 ## Deferred work and verification boundary
 

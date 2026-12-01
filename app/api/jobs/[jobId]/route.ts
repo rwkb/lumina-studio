@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { BytePlusClientError, readLiveSeedanceTask } from '@/lib/api/byteplus-client';
+import { liveMediaErrorResponse, liveMediaProxyUrl, LiveMediaError, validateProviderMediaUrl } from '@/lib/live-demo/media';
 import { isAdapterError } from '@/lib/platform/adapters';
 import { getPlatformConfig } from '@/lib/platform/config';
 import { getPlatformAdapter } from '@/lib/platform';
@@ -10,10 +12,46 @@ export async function GET(
 ) {
   const startedAt = Date.now();
   const requestId = crypto.randomUUID();
-  const config = getPlatformConfig();
+  const liveDemoRequested = request.nextUrl.searchParams.get('liveDemo') === 'true';
+  const config = getPlatformConfig({ liveDemo: liveDemoRequested });
   const jobId = params.jobId;
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(jobId)) {
-    return errorResponse(requestId, startedAt, 'Job ID is invalid', 400, config.mode);
+  if (!/^[A-Za-z0-9._:-]{1,256}$/.test(jobId)) return errorResponse(requestId, startedAt, 'Job ID is invalid', 400, config.mode);
+  if (liveDemoRequested && !config.liveDemo) return errorResponse(requestId, startedAt, 'Live demo mode is not enabled for this preview.', 503, config.mode, 'live_demo_unavailable');
+
+  if (config.liveDemo) {
+    try {
+      const result = await readLiveSeedanceTask(jobId);
+      const response: Record<string, unknown> = {
+        jobId,
+        taskId: result.taskId,
+        source: 'byteplus',
+        platformMode: 'byteplus',
+        status: result.status,
+        liveDemo: true,
+        requestId,
+        elapsedMs: Date.now() - startedAt,
+        statusUrl: new URL(`/api/jobs/${encodeURIComponent(jobId)}?liveDemo=true`, request.url).toString(),
+        metadata: { source: 'byteplus', platformMode: 'byteplus', taskId: result.taskId, liveDemo: true, disclosure: 'Live demo output uses provider URLs and is not a durable cross-user archive.' },
+      };
+      if (result.status === 'succeeded' && result.videoUrl) {
+        const videoUrl = await validateProviderMediaUrl(result.videoUrl, 'video');
+        const proxyUrl = liveMediaProxyUrl(request.url, videoUrl.toString());
+        response.videoUrl = videoUrl.toString();
+        response.proxyUrl = proxyUrl;
+        response.videos = [{ id: `live-${result.taskId}`, title: 'Live demo video', platform: 'TikTok', posterUrl: proxyUrl, videoUrl: videoUrl.toString(), proxyUrl, caption: '', hashtags: '', createdAt: new Date().toISOString(), source: 'byteplus', status: 'success', taskId: result.taskId }];
+        response.assembly = { videoUrl: videoUrl.toString(), proxyUrl, source: 'byteplus', status: 'success' };
+        response.disclosure = 'Live demo output uses provider URLs and is not a durable cross-user archive.';
+      }
+      if (result.status === 'failed' || result.status === 'cancelled') response.error = { code: 'provider_task_failed', message: 'The live video task failed.' };
+      return NextResponse.json(response);
+    } catch (error) {
+      if (error instanceof LiveMediaError) {
+        const mapped = liveMediaErrorResponse(error);
+        return errorResponse(requestId, startedAt, mapped.message, mapped.status, config.mode, mapped.code);
+      }
+      if (error instanceof BytePlusClientError && error.code === 'provider') return errorResponse(requestId, startedAt, 'The live video task ID is invalid.', 400, config.mode, 'invalid_job_id');
+      return errorResponse(requestId, startedAt, 'Live video status is unavailable.', 503, config.mode, 'generation_failed');
+    }
   }
 
   try {

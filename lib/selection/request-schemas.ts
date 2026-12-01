@@ -30,9 +30,10 @@ export const orderedKeyframesSchema = z.array(keyframeSchema).min(2).max(4).supe
   if (indexes.some((index) => index < 0) || indexes.some((index, i) => i > 0 && index <= indexes[i - 1])) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [], message: 'keyframes must use canonical order' });
 });
 export const demoModeSchema = z.boolean().optional().default(false);
-export const scriptRequestSchema = z.object({ product: productDraftSchema, variant: z.number().int().min(0).max(20).optional().default(0), demoMode: z.boolean().optional().default(false) });
-export const keyframeRequestSchema = z.object({ product: productDraftSchema, script: scriptSchema, regenerateIndex: z.number().int().min(0).max(3).optional(), demoMode: z.boolean().optional().default(false), projectId: safeIdSchema.optional(), sourceArtifactId: safeIdSchema.optional() });
-export const videoRequestSchema = z.object({ keyframes: orderedKeyframesSchema, product: productDraftSchema, script: scriptSchema, demoMode: z.boolean().optional().default(false), projectId: safeIdSchema.optional(), sourceArtifactId: safeIdSchema.optional(), duration: z.unknown().optional(), resolution: z.unknown().optional() });
+export const liveDemoSchema = z.boolean().optional().default(false);
+export const scriptRequestSchema = z.object({ product: productDraftSchema, variant: z.number().int().min(0).max(20).optional().default(0), demoMode: demoModeSchema, liveDemo: liveDemoSchema });
+export const keyframeRequestSchema = z.object({ product: productDraftSchema, script: scriptSchema, regenerateIndex: z.number().int().min(0).max(3).optional(), demoMode: demoModeSchema, liveDemo: liveDemoSchema, projectId: safeIdSchema.optional(), sourceArtifactId: safeIdSchema.optional() });
+export const videoRequestSchema = z.object({ keyframes: orderedKeyframesSchema, product: productDraftSchema, script: scriptSchema, demoMode: demoModeSchema, liveDemo: liveDemoSchema, projectId: safeIdSchema.optional(), sourceArtifactId: safeIdSchema.optional(), duration: z.unknown().optional(), resolution: z.unknown().optional() });
 export type ProductDraftInput = z.infer<typeof productDraftSchema>;
 export type ScriptInput = z.infer<typeof scriptSchema>;
 export type KeyframeInput = z.infer<typeof keyframeSchema>;

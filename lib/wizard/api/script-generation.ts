@@ -127,10 +127,10 @@ function buildPrompt(product: ProductDraft, variant: number): string {
 export async function generateScript(
   product: ProductDraft,
   variant = 0,
-  options?: { demoMode?: boolean; failClosed?: boolean },
+  options?: { demoMode?: boolean; failClosed?: boolean; liveDemo?: boolean },
 ): Promise<VideoScript> {
   const failClosed = options?.failClosed === true;
-  const platform = getPlatformConfig();
+  const platform = getPlatformConfig({ liveDemo: options?.liveDemo });
   const selection = resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) });
   const gate = selectionGate(selection, platform.mode, 'script');
   const configuredProviderAllowed = isConfiguredBytePlus(platform) && Boolean(process.env.ARK_API_KEY) && !gate;

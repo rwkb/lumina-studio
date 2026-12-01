@@ -92,15 +92,15 @@ function resultMetadata(
 export async function generateKeyframes(
   product: ProductDraft,
   script: VideoScript,
-  options?: { demoMode?: boolean; failClosed?: boolean },
+  options?: { demoMode?: boolean; failClosed?: boolean; liveDemo?: boolean },
 ): Promise<KeyframeGenerationResult> {
   const failClosed = options?.failClosed === true;
   const startedAt = Date.now();
-  const platform = getPlatformConfig();
+  const platform = getPlatformConfig({ liveDemo: options?.liveDemo });
   const selection = resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) });
   const gate = selectionGate(selection, platform.mode, 'keyframes');
-  const outputPolicy = platform.mode === 'byteplus' ? await loadSeedreamOutputPolicy() : undefined;
-  const configuredProviderAllowed = isConfiguredBytePlus(platform) && Boolean(process.env.ARK_API_KEY) && Boolean(outputPolicy?.policy) && !gate;
+  const outputPolicy = platform.mode === 'byteplus' && !options?.liveDemo ? await loadSeedreamOutputPolicy() : undefined;
+  const configuredProviderAllowed = isConfiguredBytePlus(platform) && Boolean(process.env.ARK_API_KEY) && (options?.liveDemo === true || Boolean(outputPolicy?.policy)) && !gate;
   const directProviderAllowed = configuredProviderAllowed || (isLocalProviderEnabled(platform) && !isDecisionUnresolved('DEC-006'));
   const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !directProviderAllowed;
   if (demoMode) {
@@ -152,16 +152,16 @@ export async function regenerateKeyframe(
   product: ProductDraft,
   script: VideoScript,
   index: number,
-  options?: { demoMode?: boolean; failClosed?: boolean },
+  options?: { demoMode?: boolean; failClosed?: boolean; liveDemo?: boolean },
 ): Promise<KeyframeGenerationResult> {
   const startedAt = Date.now();
   const failClosed = options?.failClosed === true;
   const label = KEYFRAME_LABELS[index];
-  const platform = getPlatformConfig();
+  const platform = getPlatformConfig({ liveDemo: options?.liveDemo });
   const selection = resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) });
   const gate = selectionGate(selection, platform.mode, 'keyframes');
-  const outputPolicy = platform.mode === 'byteplus' ? await loadSeedreamOutputPolicy() : undefined;
-  const configuredProviderAllowed = isConfiguredBytePlus(platform) && Boolean(process.env.ARK_API_KEY) && Boolean(outputPolicy?.policy) && !gate;
+  const outputPolicy = platform.mode === 'byteplus' && !options?.liveDemo ? await loadSeedreamOutputPolicy() : undefined;
+  const configuredProviderAllowed = isConfiguredBytePlus(platform) && Boolean(process.env.ARK_API_KEY) && (options?.liveDemo === true || Boolean(outputPolicy?.policy)) && !gate;
   const directProviderAllowed = configuredProviderAllowed || (isLocalProviderEnabled(platform) && !isDecisionUnresolved('DEC-006'));
   const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !directProviderAllowed;
   if (demoMode) {

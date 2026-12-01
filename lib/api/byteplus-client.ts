@@ -327,6 +327,54 @@ export async function pollSeedanceTask(taskId: string, dispatch: SeedanceDispatc
   throw new BytePlusClientError('BytePlus video task timed out', { code: 'timeout', taskId, requestId: lastRequestId, elapsedMs: Date.now() - startedAt });
 }
 
+export interface LiveSeedanceTaskResult {
+  taskId: string;
+  requestId?: string;
+  elapsedMs: number;
+}
+
+export interface LiveSeedanceStatusResult {
+  taskId: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  videoUrl?: string;
+  requestId?: string;
+  error?: 'provider_task_failed';
+  elapsedMs: number;
+}
+
+/** Direct, explicitly gated live-demo create boundary. */
+export async function createLiveSeedanceTask(input: {
+  prompt: string;
+  imageUrl: string;
+  duration: 5 | 10 | 15 | 20 | 30 | 60;
+  resolution: string;
+}): Promise<LiveSeedanceTaskResult> {
+  const startedAt = Date.now();
+  const { API_BASE, API_KEY, SEEDANCE_MODEL } = getConfig();
+  if (!API_KEY) throw new BytePlusClientError('BytePlus credentials are not configured', { code: 'configuration' });
+  const { data, requestId } = await requestWithRetry(`${API_BASE}/contents/generations/tasks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${API_KEY}` },
+    body: JSON.stringify({ model: SEEDANCE_MODEL, content: [{ type: 'text', text: input.prompt }, { type: 'image', image: { url: input.imageUrl } }], duration: input.duration, resolution: input.resolution }),
+  }, { deadlineMs: 30_000, startedAt });
+  const taskId = data.id || data.task_id;
+  if (typeof taskId !== 'string' || !/^[A-Za-z0-9._:-]{1,256}$/.test(taskId)) throw new BytePlusClientError('BytePlus returned no video task ID', { requestId, elapsedMs: Date.now() - startedAt });
+  return { taskId, requestId, elapsedMs: Date.now() - startedAt };
+}
+
+/** Read one live-demo task status. Polling remains server-side at the provider boundary. */
+export async function readLiveSeedanceTask(taskId: string): Promise<LiveSeedanceStatusResult> {
+  if (!/^[A-Za-z0-9._:-]{1,256}$/.test(taskId)) throw new BytePlusClientError('BytePlus task ID is invalid', { code: 'provider' });
+  const startedAt = Date.now();
+  const { API_BASE, API_KEY } = getConfig();
+  if (!API_KEY) throw new BytePlusClientError('BytePlus credentials are not configured', { code: 'configuration' });
+  const { data, requestId } = await requestWithRetry(`${API_BASE}/contents/generations/tasks/${encodeURIComponent(taskId)}`, { headers: { Authorization: `Bearer ${API_KEY}` } }, { deadlineMs: 30_000, startedAt });
+  const rawStatus = String(data.status || data.task_status || '').toLowerCase();
+  const status: LiveSeedanceStatusResult['status'] = rawStatus === 'completed' || rawStatus === 'succeeded' || rawStatus === 'success' ? 'succeeded' : rawStatus === 'failed' ? 'failed' : rawStatus === 'cancelled' || rawStatus === 'canceled' ? 'cancelled' : rawStatus === 'running' || rawStatus === 'processing' ? 'running' : 'queued';
+  const videoUrl = data.output?.url || data.output?.video_url || data.content?.video_url;
+  return { taskId, status, ...(typeof videoUrl === 'string' ? { videoUrl } : {}), ...(status === 'failed' || status === 'cancelled' ? { error: 'provider_task_failed' as const } : {}), requestId, elapsedMs: Date.now() - startedAt };
+}
+
 export async function generateVideoFromImage(): Promise<never> {
   throw new BytePlusClientError('Unplanned video generation is disabled; use a capability-approved scene plan.', { code: 'configuration' });
 }

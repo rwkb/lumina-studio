@@ -3,6 +3,7 @@ import type { PlatformMode } from './contracts';
 
 export interface PlatformConfig {
   mode: PlatformMode;
+  liveDemo?: boolean;
   localProviderEnabled?: boolean;
   region?: string;
   controlPlaneBaseUrl?: string;
@@ -10,7 +11,7 @@ export interface PlatformConfig {
   artifactDeliveryBaseUrl?: string;
   configurationError?: string;
 }
-export interface PlatformConfigInput { demoMode?: boolean; env?: NodeJS.ProcessEnv; }
+export interface PlatformConfigInput { demoMode?: boolean; liveDemo?: boolean; env?: NodeJS.ProcessEnv; }
 function cleanUrl(value: string | undefined, options: { rejectProviderHost?: boolean } = {}): string | undefined {
   if (!value) return undefined;
   try { const parsed = new URL(value); if (parsed.protocol !== 'https:') return undefined; if (options.rejectProviderHost && isRawProviderHost(parsed)) return undefined; return parsed.toString().replace(/\/$/, ''); } catch { return undefined; }
@@ -18,7 +19,9 @@ function cleanUrl(value: string | undefined, options: { rejectProviderHost?: boo
 export function getPlatformConfig(input: PlatformConfigInput = {}): PlatformConfig {
   const env = input.env || process.env;
   if (input.demoMode || env.DEMO_MODE === 'true') return { mode: 'demo' };
+  const liveDemo = input.liveDemo === true && env.BYTEPLUS_LIVE_DEMO_ENABLED === 'true';
   const localProviderEnabled = env.SEEDREEL_ENABLE_LOCAL_PROVIDER === 'true' && env.NODE_ENV !== 'production';
+  if (liveDemo) return { mode: 'byteplus', liveDemo: true, region: env.BYTEPLUS_REGION?.trim() };
   if (env.BYTEPLUS_PLATFORM_MODE !== 'byteplus') return { mode: 'local', localProviderEnabled };
   const controlPlaneBaseUrl = cleanUrl(env.BYTEPLUS_CONTROL_PLANE_BASE_URL);
   const artifactUploadBaseUrl = cleanUrl(env.BYTEPLUS_ARTIFACT_UPLOAD_BASE_URL);

@@ -14,13 +14,14 @@ export async function POST(request: NextRequest) {
   try {
     const raw = await readBoundedJson(request); const parsed = scriptRequestSchema.safeParse(raw);
     if (!parsed.success) return publicErrorResponse(requestId, startedAt, 'invalid_selection', 'The selected video settings are invalid.', 400, config.mode);
-    const { product, variant, demoMode } = parsed.data;
+    const { product, variant, demoMode, liveDemo } = parsed.data;
     const selection = resolveSelection(selectionFields(product));
-    config = getPlatformConfig({ demoMode }); configured = config.mode === 'byteplus';
+    config = getPlatformConfig({ demoMode, liveDemo }); configured = config.mode === 'byteplus';
+    if (liveDemo && !config.liveDemo) return publicErrorResponse(requestId, startedAt, 'live_demo_unavailable', 'Live demo mode is not enabled for this preview.', 503, config.mode);
     const gate = selectionGate(selection, config.mode, 'script');
     if (gate) return publicErrorResponse(requestId, startedAt, gate.code, gate.message, gate.status, config.mode);
     if (configured && (!isConfiguredBytePlus(config) || !process.env.ARK_API_KEY)) return publicErrorResponse(requestId, startedAt, 'provider_capability_unverified', config.configurationError || 'Configured script generation is unavailable.', 503, config.mode);
-    const script = await generateScript(product as ProductDraft, variant, { demoMode: demoMode || config.mode !== 'byteplus', failClosed: configured });
+    const script = await generateScript(product as ProductDraft, variant, { demoMode: demoMode || config.mode !== 'byteplus', failClosed: configured, liveDemo: config.liveDemo });
     const elapsedMs = Date.now() - startedAt; const providerRequestId = script.requestId;
     return NextResponse.json({ success: script.source === 'byteplus', script: { ...script, requestId, ...(providerRequestId ? { providerRequestId } : {}), elapsedMs }, source: script.source, platformMode: config.mode, status: script.status, error: script.error, requestId, ...(providerRequestId ? { providerRequestId } : {}), elapsedMs, metadata: { source: script.source, platformMode: config.mode, status: script.status, fulfillment: script.fulfillment, tts: script.tts, error: script.error, requestId, ...(providerRequestId ? { providerRequestId } : {}), elapsedMs } });
   } catch (error) {

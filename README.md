@@ -22,6 +22,8 @@ Without `ARK_API_KEY`, the wizard selects the local adapter. The checked-in fall
 - ECS or a compatible container worker is the intended runtime for ordered Seedance polling and FFmpeg assembly.
 - ModelArk remains a server-only provider boundary. Browser code polls `/api/jobs/{jobId}` and never polls Seedance directly.
 
+The direct live-demo path is opt-in per request with `liveDemo: true` and `BYTEPLUS_LIVE_DEMO_ENABLED=true`. It uses the existing ModelArk environment variables, skips RDS/TOS/CDN/FaaS/ECS and FFmpeg, creates one Seedance task from the first selected keyframe, and returns validated provider media plus an `/api/live-media` range proxy. Live output is stored only in the browser's Result & Library state and is not a durable cross-user archive.
+
 In explicit `BYTEPLUS_PLATFORM_MODE=byteplus`, incomplete control-plane or artifact-delivery settings fail closed. Local `/generated/*` and checked-in `/fallbacks/*` URLs are compatibility-only and are not returned as configured production artifacts.
 
 `netlify.toml` and `@netlify/plugin-nextjs` remain only as local compatibility configuration until a provider-compatible BytePlus build is verified. They are not the recommended deployment target.
