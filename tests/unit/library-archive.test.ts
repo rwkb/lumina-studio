@@ -49,15 +49,15 @@ describe('buildArchivedLibraryItem', () => {
       { name: 'Velvet Tint' },
     );
 
-    expect(item.title).toBe('Velvet Tint | Generic preview');
-    expect(item.title).not.toContain('BytePlus');
-    expect(item.status).toBe('Ready');
+    expect(item?.title).toBe('Velvet Tint | Generic preview');
+    expect(item?.title).not.toContain('BytePlus');
+    expect(item?.status).toBe('Draft');
   });
 
   it('uses the checked-in thumbnail when the result has no poster', () => {
     const item = buildArchivedLibraryItem(makeVideo({ posterUrl: '' }), { name: 'Velvet Tint' });
 
-    expect(item.thumbnailUrl).toBe(FALLBACK_LIBRARY_THUMBNAIL);
+    expect(item?.thumbnailUrl).toBe(FALLBACK_LIBRARY_THUMBNAIL);
   });
 
   it('maps persisted generated-video fields without requiring a new persistence shape', () => {
@@ -80,5 +80,10 @@ describe('buildArchivedLibraryItem', () => {
       createdAt: '2026-11-24T08:30:00.000Z',
       thumbnailUrl: 'https://cdn.example.com/poster.jpg',
     });
+  });
+
+  it('maps partial results as processing and excludes errors from the archive', () => {
+    expect(buildArchivedLibraryItem(makeVideo({ status: 'partial' }), { name: 'Velvet Tint' })?.status).toBe('Processing');
+    expect(buildArchivedLibraryItem(makeVideo({ status: 'error' }), { name: 'Velvet Tint' })).toBeNull();
   });
 });

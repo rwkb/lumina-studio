@@ -161,6 +161,11 @@ function verifyVideoResult(value, outcomes) {
   outcomes['signed artifacts'] = 'passed';
 }
 
+function artifactApplicationUrl(base, artifactId) {
+  if (typeof artifactId !== 'string' || !artifactId) throw new SmokeError('Result & Library', 'A live result is missing an artifact reference for browser rehydration.');
+  return endpoint(base, `/api/artifacts/${encodeURIComponent(artifactId)}/download`);
+}
+
 async function verifyLibraryInBrowser(base, input, outcomes) {
   let chromium;
   try {
@@ -169,15 +174,23 @@ async function verifyLibraryInBrowser(base, input, outcomes) {
     throw new SmokeError('Result & Library', 'Playwright is unavailable for the browser Result & Library check.');
   }
   const video = input.result.videos[0];
+  const keyframes = input.keyframes.map((keyframe) => ({
+    ...keyframe,
+    // Signed delivery URLs are runtime-only. Persist application artifact references so
+    // Zustand's normalizer can rehydrate the browser library without storing credentials.
+    imageUrl: artifactApplicationUrl(base, keyframe.artifactId),
+  }));
+  const videoUrl = artifactApplicationUrl(base, video.artifactId);
+  const posterUrl = artifactApplicationUrl(base, video.posterArtifactId || input.keyframes[0].artifactId);
   const persisted = {
     state: {
       version: 1,
       currentStep: 5,
-      product: { ...input.product, imageUrl: input.keyframes[0].imageUrl, imageSource: 'url' },
+      product: { ...input.product, imageUrl: artifactApplicationUrl(base, input.keyframes[0].artifactId), imageSource: 'url' },
       script: input.script,
-      keyframes: input.keyframes,
-      selectedKeyframeIds: input.keyframes.map((keyframe) => keyframe.id),
-      generatedVideos: [{ ...video, platformMode: 'byteplus', fulfillment: 'fulfilled' }],
+      keyframes,
+      selectedKeyframeIds: keyframes.map((keyframe) => keyframe.id),
+      generatedVideos: [{ ...video, videoUrl, posterUrl, platformMode: 'byteplus', fulfillment: 'fulfilled' }],
       demoMode: false,
       projectId: PROJECT_ID,
       jobId: input.jobId,
