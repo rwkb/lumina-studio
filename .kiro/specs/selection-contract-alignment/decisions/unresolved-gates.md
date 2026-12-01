@@ -1,15 +1,20 @@
 # Selection contract decision gates
 
-These gates remain unresolved. No approval, provider fact, or IGA fact is recorded here.
+## Approved decisions
+
+| Gate | Approved | Approval date | Implementation |
+| --- | --- | --- | --- |
+| DEC-001 | Yes | 2026-11-26 | 60-second configured generation admitted via execution manifest and planner/admission gates. |
+| DEC-002 | Yes | 2026-11-26 | Instagram Feed configured output enabled via platform profile registry. |
+| DEC-003 | Yes | 2026-11-26 | Custom dimensions enabled for Custom platform via registry validation and runtime enforcement. |
+| DEC-005 | Yes | 2026-11-26 | Configured Chinese script generation enabled via language validator and structured prompts. |
+| DEC-007 | Yes | 2026-11-26 | Seedance encoder and output evidence bound via reviewed manifest; configured dispatch unblocked. |
+
+## Still unresolved (interim implemented)
 
 | Gate | Safe interim implemented |
 | --- | --- |
-| DEC-001 | 60-second configured generation remains visible but is not admitted. |
-| DEC-002 | Instagram Feed configured output is unavailable pending profile approval. |
-| DEC-003 | Custom values remain schema-compatible, but configured generation is disabled. |
-| DEC-005 | Configured Chinese script generation returns `decision_required`; authored demo copy remains available. |
 | DEC-006 | Direct local provider calls remain disabled by the aligned path. |
-| DEC-007 | Seedance encoder and output evidence remains unverified; configured dispatch remains blocked. |
 | DEC-008 | Resume remains disabled and non-disclosing with zero provider task calls. |
 
-No decision owner, approval date, provider capability, or deployment-execution value is inferred by this feature.
+Decision owners and IGA/runtime facts documented separately in deployment records.
