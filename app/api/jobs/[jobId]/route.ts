@@ -38,11 +38,23 @@ export async function GET(
       };
       if (result.status === 'succeeded' && result.videoUrl) {
         const videoUrl = await validateProviderMediaUrl(result.videoUrl, 'video');
-        const proxyUrl = liveMediaProxyUrl(request.url, videoUrl.toString());
-        response.videoUrl = videoUrl.toString();
-        response.proxyUrl = proxyUrl;
-        response.videos = [{ id: `live-${result.taskId}`, title: 'Live demo video', platform: 'TikTok', posterUrl: proxyUrl, videoUrl: videoUrl.toString(), proxyUrl, caption: '', hashtags: '', createdAt: new Date().toISOString(), source: 'byteplus', status: 'success', taskId: result.taskId }];
-        response.assembly = { videoUrl: videoUrl.toString(), proxyUrl, source: 'byteplus', status: 'success' };
+        const videoProxyUrl = liveMediaProxyUrl(request.url, videoUrl.toString());
+        let posterUrl = '';
+        const rawPosterUrl = request.nextUrl.searchParams.get('posterUrl');
+        if (rawPosterUrl) {
+          const parsedPosterUrl = new URL(rawPosterUrl);
+          if (parsedPosterUrl.origin !== request.nextUrl.origin || parsedPosterUrl.pathname !== '/api/live-media' || parsedPosterUrl.searchParams.get('type') !== 'image') throw new LiveMediaError('unsafe_host', 'Live poster host is not approved.');
+          const posterProviderUrl = parsedPosterUrl.searchParams.get('url');
+          if (!posterProviderUrl) throw new LiveMediaError('invalid_url', 'Live poster URL is invalid.');
+          const validatedPosterUrl = await validateProviderMediaUrl(posterProviderUrl, 'image');
+          posterUrl = liveMediaProxyUrl(request.url, validatedPosterUrl.toString(), 'image');
+        }
+        response.videoUrl = videoProxyUrl;
+        response.proxyUrl = videoProxyUrl;
+        response.posterUrl = posterUrl;
+        response.proxyPosterUrl = posterUrl;
+        response.videos = [{ id: `live-${result.taskId}`, title: 'Live demo video', platform: 'TikTok', posterUrl, proxyPosterUrl: posterUrl, videoUrl: videoProxyUrl, proxyUrl: videoProxyUrl, caption: '', hashtags: '', createdAt: new Date().toISOString(), source: 'byteplus', status: 'success', taskId: result.taskId }];
+        response.assembly = { videoUrl: videoProxyUrl, proxyUrl: videoProxyUrl, posterUrl, proxyPosterUrl: posterUrl, source: 'byteplus', status: 'success' };
         response.disclosure = 'Live demo output uses provider URLs and is not a durable cross-user archive.';
       }
       if (result.status === 'failed' || result.status === 'cancelled') response.error = { code: 'provider_task_failed', message: 'The live video task failed.' };

@@ -34,7 +34,8 @@ export async function POST(request: NextRequest) {
         : await generateKeyframes(product as ProductDraft, script as VideoScript, { failClosed: true, liveDemo: true });
       const responseKeyframes = await Promise.all(result.keyframes.map(async (keyframe) => {
         const mediaUrl = await validateProviderMediaUrl(keyframe.imageUrl, 'image');
-        return { ...keyframe, imageUrl: mediaUrl.toString(), proxyUrl: liveMediaProxyUrl(request.url, mediaUrl.toString(), 'image') };
+        const proxyUrl = liveMediaProxyUrl(request.url, mediaUrl.toString(), 'image');
+        return { ...keyframe, imageUrl: proxyUrl, proxyUrl };
       }));
       const elapsedMs = Date.now() - startedAt;
       return NextResponse.json({ success: true, keyframes: responseKeyframes, keyframe: regenerateIndex !== undefined ? responseKeyframes[0] : undefined, regenerateIndex: regenerateIndex !== undefined ? regenerateIndex : undefined, source: 'byteplus', platformMode: 'byteplus', status: result.status, requestId, elapsedMs, liveDemo: true, disclosure: 'Live demo output uses provider URLs and is not a durable cross-user archive.', metadata: { source: 'byteplus', platformMode: 'byteplus', status: result.status, requestId, elapsedMs, liveDemo: true, disclosure: 'Live demo output uses provider URLs and is not a durable cross-user archive.' } });

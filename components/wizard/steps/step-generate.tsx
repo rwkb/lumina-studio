@@ -499,7 +499,7 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
         link.href = objectUrl;
         link.download = `${video.title.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'generated-video'}.mp4`;
         link.click();
-        URL.revokeObjectURL(objectUrl);
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
         return;
       } catch {
         // Try the application proxy when a provider URL rejects browser fetches.

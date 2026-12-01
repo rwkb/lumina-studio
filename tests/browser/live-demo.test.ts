@@ -30,6 +30,13 @@ describe('live demo browser media contract', () => {
     expect(preferredVideoPlaybackUrl(liveVideo({ videoUrl: '', proxyUrl: '' }))).toBe('');
   });
 
+  it('prefers the validated image poster for the live archive thumbnail', () => {
+    const video = liveVideo({
+      posterUrl: '/api/live-media?url=https%3A%2F%2Fprovider.example%2Fvideo.mp4&type=video',
+      proxyPosterUrl: '/api/live-media?url=https%3A%2F%2Fprovider.example%2Fposter.jpg&type=image',
+    });
+    expect(buildArchivedLibraryItem(video, { name: 'Live product' })?.thumbnailUrl).toBe(video.proxyPosterUrl);
+  });
   it('keeps a proxy-backed live result in the browser-local library projection', () => {
     const video = liveVideo({
       videoUrl: '',

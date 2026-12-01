@@ -65,7 +65,7 @@ describe('direct live-demo routes', () => {
     expect(response.status).toBe(200);
     expect(body.source).toBe('byteplus');
     expect(body.keyframes).toHaveLength(4);
-    expect(body.keyframes.every((frame: { proxyUrl?: string }) => frame.proxyUrl?.includes('/api/live-media'))).toBe(true);
+    expect(body.keyframes.every((frame: { imageUrl: string; proxyUrl?: string }) => frame.imageUrl.includes('/api/live-media') && frame.proxyUrl?.includes('/api/live-media'))).toBe(true);
     expect(fetchSpy).toHaveBeenCalledTimes(4);
   });
 
@@ -88,12 +88,15 @@ describe('direct live-demo routes', () => {
     expect(created.status).toBe(202);
     expect(createdBody.taskId).toBe('task-live-1');
     expect(createdBody.statusUrl).toContain('liveDemo=true');
+    expect(createdBody.statusUrl).toContain('posterUrl=');
     expect(createdBody.statusUrl).toContain('iga_token=preview-token');
     expect(createdBody.statusUrl).toContain('iga_time=123');
     const status = await getJob(new NextRequest(createdBody.statusUrl), { params: { jobId: 'task-live-1' } });
     const statusBody = await status.json();
     expect(status.status).toBe(200);
     expect(statusBody.status).toBe('succeeded');
+    expect(statusBody.videos[0].videoUrl).toContain('/api/live-media');
+    expect(statusBody.videos[0].posterUrl).toContain('type=image');
     expect(statusBody.videos[0].proxyUrl).toContain('/api/live-media');
     expect(JSON.stringify(statusBody)).not.toContain('server-secret');
     expect(fetchSpy).toHaveBeenCalledTimes(2);

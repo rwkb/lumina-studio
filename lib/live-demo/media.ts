@@ -46,6 +46,20 @@ export async function validateProviderMediaUrl(value: string, kind: 'image' | 'v
   return parsed;
 }
 
+/** Resolve a provider URL from a browser-facing proxy reference without exposing it to the browser. */
+export async function resolveLiveProviderMediaUrl(value: string, requestUrl: string, kind: 'image' | 'video' = 'video'): Promise<URL> {
+  let parsed: URL;
+  try { parsed = new URL(value); } catch { throw new LiveMediaError('invalid_url', 'Provider media URL is invalid.'); }
+  const requestOrigin = new URL(requestUrl).origin;
+  if (parsed.pathname === '/api/live-media') {
+    if (parsed.origin !== requestOrigin) throw new LiveMediaError('unsafe_host', 'Live media proxy host is not approved.');
+    const rawProviderUrl = parsed.searchParams.get('url');
+    if (!rawProviderUrl) throw new LiveMediaError('invalid_url', 'Provider media URL is invalid.');
+    return validateProviderMediaUrl(rawProviderUrl, kind);
+  }
+  return validateProviderMediaUrl(value, kind);
+}
+
 export function validateSourceImageUrl(value: string): URL {
   let parsed: URL;
   try { parsed = new URL(value); } catch { throw new LiveMediaError('invalid_url', 'The live-demo source image URL is invalid.'); }

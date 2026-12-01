@@ -1,4 +1,6 @@
 const PROJECT_ID = 'bpgorjozwd';
+import { stat } from 'node:fs/promises';
+
 const REQUEST_TIMEOUT_MS = 30_000;
 const TERMINAL_STATUSES = new Set(['succeeded', 'failed', 'cancelled']);
 
@@ -99,9 +101,14 @@ async function verifyBrowser(base, product, script, keyframes, result) {
     await expectAttribute(player, 'src', /\/api\/live-media/);
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Download', exact: true }).click();
-    await download;
+    const downloadResult = await download;
+    if (await downloadResult.failure()) throw new SmokeError('Result & Library', 'download_failed');
+    const downloadPath = await downloadResult.path();
+    if (!downloadPath || (await stat(downloadPath)).size === 0) throw new SmokeError('Result & Library', 'download_empty');
     await page.reload({ waitUntil: 'domcontentloaded', timeout: REQUEST_TIMEOUT_MS });
     await page.getByText('Video Library', { exact: true }).waitFor({ state: 'visible', timeout: REQUEST_TIMEOUT_MS });
+    const thumbnailUrl = await page.locator('img').first().getAttribute('src');
+    if (!thumbnailUrl || !thumbnailUrl.includes('/api/live-media') || !thumbnailUrl.includes('type=image')) throw new SmokeError('Result & Library', 'archive_thumbnail_not_image_proxy');
   } catch (error) {
     if (error instanceof SmokeError) throw error;
     throw new SmokeError('Result & Library', 'browser_playback_download_reload_failed');

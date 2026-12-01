@@ -74,7 +74,7 @@ export function StepResult({ onNavigate }: StepResultProps) {
         link.href = objectUrl;
         link.download = `${(latestVideo?.title || product.name || 'generated-video').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'generated-video'}.mp4`;
         link.click();
-        URL.revokeObjectURL(objectUrl);
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
         return;
       } catch {
         // Try the application proxy when a provider URL rejects browser fetches.
