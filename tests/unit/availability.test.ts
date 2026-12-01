@@ -7,10 +7,10 @@ describe('selection availability', () => {
     expect(Object.values(result.profiles).every((profile) => profile.status === 'preview-only')).toBe(true);
     expect(JSON.stringify(result)).not.toMatch(/endpoint|host|quota|deadline|model/i);
   });
-  it('keeps configured choices closed when provider capability evidence is missing', () => {
+  it('keeps unresolved configured gates closed', () => {
     const result = buildSelectionAvailability('byteplus');
-    expect(result.profiles['instagram-feed-v1'].status).toBe('capability-unavailable');
-    expect(result.profiles['custom-v1'].status).toBe('capability-unavailable');
+    expect(result.profiles['instagram-feed-v1'].status).toBe('decision-required');
+    expect(result.profiles['custom-v1'].status).toBe('decision-required');
     expect(result.profiles['tiktok-v1'].allowedDurations).toEqual([]);
   });
 });

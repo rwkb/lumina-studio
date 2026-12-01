@@ -68,12 +68,12 @@ async function verifyBrowser(base, product, script, keyframes, result) {
   let chromium;
   try { ({ chromium } = await import('@playwright/test')); } catch { throw new SmokeError('Result & Library', 'playwright_unavailable'); }
   const video = result.videos?.[0];
-  if (!video) throw new SmokeError('Result & Library', 'video_missing');
+  if (!video || typeof video.videoUrl !== 'string' || !video.proxyUrl) throw new SmokeError('Result & Library', 'video_missing');
   const persisted = {
     state: {
       version: 1, currentStep: 5, product, script,
       keyframes: keyframes.map((frame) => ({ ...frame, imageUrl: frame.proxyUrl })),
-      selectedKeyframeIds: keyframes.map((frame) => frame.id), generatedVideos: [{ ...video, videoUrl: video.proxyUrl, posterUrl: video.proxyUrl, source: 'byteplus', status: 'success' }],
+      selectedKeyframeIds: keyframes.map((frame) => frame.id), generatedVideos: [{ ...video, videoUrl: video.videoUrl, posterUrl: video.posterUrl || video.proxyUrl, source: 'byteplus', status: 'success' }],
       demoMode: false, projectId: PROJECT_ID, telemetry: { script: { source: 'byteplus', status: 'success' }, keyframes: { source: 'byteplus', status: 'success' }, video: { source: 'byteplus', status: 'success' } },
     }, version: 1,
   };
@@ -81,12 +81,33 @@ async function verifyBrowser(base, product, script, keyframes, result) {
   try {
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage();
+    await page.route(video.videoUrl, (route) => route.abort());
     await page.addInitScript((value) => window.localStorage.setItem('lumina-studio-wizard', JSON.stringify(value)), persisted);
     await page.goto(endpoint(base, '/create'), { waitUntil: 'domcontentloaded', timeout: REQUEST_TIMEOUT_MS });
     await page.getByText('Your video is ready', { exact: true }).waitFor({ state: 'visible', timeout: REQUEST_TIMEOUT_MS });
     await page.getByText('Video Library', { exact: true }).waitFor({ state: 'visible', timeout: REQUEST_TIMEOUT_MS });
-  } catch { throw new SmokeError('Result & Library', 'browser_archive_not_visible'); }
-  finally { await browser?.close(); }
+    const player = page.locator('video').first();
+    await player.evaluate((element) => element.dispatchEvent(new Event('error')));
+    await expectAttribute(player, 'src', /\/api\/live-media/);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
+    await download;
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: REQUEST_TIMEOUT_MS });
+    await page.getByText('Video Library', { exact: true }).waitFor({ state: 'visible', timeout: REQUEST_TIMEOUT_MS });
+  } catch (error) {
+    if (error instanceof SmokeError) throw error;
+    throw new SmokeError('Result & Library', 'browser_playback_download_reload_failed');
+  } finally { await browser?.close(); }
+}
+
+async function expectAttribute(locator, name, expected) {
+  const deadline = Date.now() + REQUEST_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const value = await locator.getAttribute(name);
+    if (value && expected.test(value)) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new SmokeError('Result & Library', 'browser_proxy_playback_not_selected');
 }
 
 async function main() {

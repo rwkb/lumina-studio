@@ -122,7 +122,7 @@ export function ProductImageField({ imageUrl, projectId, ensureProjectId, demoMo
 
       setIsProcessing(true);
       const uploadProjectId = liveDemo ? undefined : projectId || ensureProjectId();
-      fileToResizedDataUrl(file)
+      fileToResizedDataUrl(file, 900, liveDemo ? 8192 : undefined)
         .then(async (dataUrl) => {
           setPreviewFailed(false);
           const sourceArtifactId = await uploadSourceArtifact(dataUrl, demoMode, liveDemo, uploadProjectId);

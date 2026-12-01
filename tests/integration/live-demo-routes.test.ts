@@ -44,6 +44,7 @@ describe('direct live-demo routes', () => {
     const body = await response.json();
     expect(response.status).toBe(200);
     expect(body.source).toBe('byteplus');
+    expect(body.liveDemo).toBe(true);
     expect(body.script.hook).toBe(script.hook);
     expect(JSON.stringify(body)).not.toContain('server-secret');
     const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
