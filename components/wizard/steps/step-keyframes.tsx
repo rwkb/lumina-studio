@@ -10,6 +10,7 @@ import { pickAlternateKeyframeImage } from '@/lib/wizard/mock-data';
 import { buildDemoKeyframes } from '@/lib/selection/demo';
 import { resolveSelection } from '@/lib/selection/contract';
 import { FALLBACK_KEYFRAMES } from '@/lib/wizard/fallback-data';
+import { artifactApplicationUrl } from '@/lib/wizard/artifact-url';
 import { StepHeading } from '../step-heading';
 import { WizardActions } from '../wizard-actions';
 import { Button } from '@/components/ui/button';
@@ -139,6 +140,14 @@ interface StepKeyframesProps {
   onStatusChange?: (status: APIStatus) => void;
 }
 
+function mapApplicationKeyframes(keyframes: Keyframe[], source: string | undefined, projectId?: string): Keyframe[] {
+  if (source !== 'byteplus' || !projectId) return keyframes;
+  return keyframes.map((keyframe) => ({
+    ...keyframe,
+    imageUrl: artifactApplicationUrl(keyframe.artifactId, projectId) || keyframe.imageUrl,
+  }));
+}
+
 export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps) {
   const product = useWizardStore((state) => state.product);
   const script = useWizardStore((state) => state.script);
@@ -189,7 +198,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
           setGenerationError(null);
           if (cancelled) return;
 
-          setKeyframes(data.keyframes);
+          setKeyframes(mapApplicationKeyframes(data.keyframes, data.source, projectId));
           const stage = {
             ...(data.metadata || {}),
             source: data.source || data.metadata?.source || 'fallback',
@@ -284,9 +293,9 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
       setStageTelemetry('keyframes', stage);
       onStatusChange?.(toAPIStatus(stage.source, stage.status));
       if (data.keyframe) {
-        replaceKeyframe(id, data.keyframe);
+        replaceKeyframe(id, mapApplicationKeyframes([data.keyframe], data.source, projectId)[0]);
       } else if (data.keyframes?.[0]) {
-        replaceKeyframe(id, data.keyframes[0]);
+        replaceKeyframe(id, mapApplicationKeyframes([data.keyframes[0]], data.source, projectId)[0]);
       }
     } catch (error) {
       console.error('Keyframe regeneration error:', error);

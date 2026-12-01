@@ -1,25 +1,25 @@
-{
-  "id": "FEAT-003",
-  "type": "chore",
-  "description": "Add secret-safe live-preview verification and document/deploy the checked-in implementation only through the approved linked IGA project.",
-  "status": "completed",
-  "steps": [
-    "Create scripts/live-smoke.mjs and add npm run smoke:live; require IGA_PREVIEW_URL, call the real non-demo script/keyframe/video endpoints, poll the returned application status URL with a bounded deadline, and assert byteplus source plus signed artifact delivery without inventing provider responses or printing secrets.",
-    "Update README.md or INTEGRATION_GUIDE.md with the exact live prerequisites, IGA project bpgorjozwd/master/overseas target, no-fallback failure policy, TTS limitation, and the distinction between local proof and preview proof; do not copy env values.",
-    "Run the complete local command set and record exact results in this FEAT findings. Only after all local checks pass, use the existing linked GitHub/IGA deployment mechanism or pending deployment step; do not use Netlify or an unverified CLI.",
-    "Against the exact resulting IGA preview URL, run npm run smoke:live and record separate outcomes for text, image/keyframes, video, signed artifacts, assembly, and Result & Library visibility; mark missing platform services as blocked with exact public errors."
-  ],
-  "acceptance_criteria": [
-    "Without IGA_PREVIEW_URL, smoke:live fails with a prerequisite message and performs no request; with the approved preview it never accepts fallback source as live success.",
-    "The repository contains no committed env files, provider tokens, raw provider responses, or invented smoke fixtures.",
-    "Deployment is tied to project bpgorjozwd, overseas scope, and master, and the exact preview is verified before reporting success."
-  ],
-  "verification": [
-    "npm run test:unit && npm run test:integration && npm run test:browser",
-    "npm run verify:byteplus-migration && npm run verify:phase2-assets",
-    "npm run typecheck && npm run lint && npm run build",
-    "npm run smoke:live"
-  ],
-  "blocked_reason": "Live deployment and preview smoke are blocked: q0rpr6j45 is only a confirmed preview for older commit 9b04d9d and must not be used for the current master; the exact prerequisite is a fresh IGA login followed by deployment of current master and a newly confirmed preview URL.",
-  "findings": "Implemented scripts/live-smoke.mjs and npm run smoke:live. The smoke requires IGA_PREVIEW_URL before any fetch, sends demoMode=false to the real script/keyframe/video routes, uses project bpgorjozwd, polls the returned application status URL to a bounded deadline, rejects fallback/local source values, validates signed application artifact URLs, and uses Playwright to verify the returned result in the existing Result & Library browser flow without printing secrets or raw provider responses. Iteration 1 integration evidence: live job artifact projection supplies projectId and jobId ownership scope when fetching signed deliveries. Iteration 2 review fix changes the browser rehydration fixture to persist only safe application artifact references at /api/artifacts/{artifactId}/download; returned signed query URLs remain runtime-only and are never written to lumina-studio-wizard. Verification passed: npm run test:unit (15 files, 39 tests); npm run test:integration (11 files, 20 tests); npm run test:browser (4 Vitest files passed; Playwright 2 passed and 1 skipped); npm run typecheck; and npm run build on Next.js 14.2.35. npm run smoke:live was run and failed closed before any request with `smoke:live prerequisite missing: IGA_PREVIEW_URL. No request was made.` The only confirmed preview is deployment q0rpr6j45 for older commit 9b04d9d; it was not used for this commit and cannot verify the current master. No deployment was attempted because no current approved overseas preview or deployment mechanism is available. The exact next prerequisite is a fresh IGA login, deployment of current master to bpgorjozwd/master/overseas, confirmation of its new preview URL, then npm run smoke:live against that URL. Until then text, image/keyframes, video, signed artifacts, assembly, and Result & Library outcomes are blocked and unclaimed. No env/auth files, tokens, raw provider responses, or generated build artifacts were added."
+﻿{
+    "id":  "FEAT-003",
+    "type":  "chore",
+    "description":  "Add secret-safe live-preview verification and document/deploy the checked-in implementation only through the approved linked IGA project.",
+    "status":  "completed",
+    "steps":  [
+                  "Create scripts/live-smoke.mjs and add npm run smoke:live; require IGA_PREVIEW_URL, call the real non-demo script/keyframe/video endpoints, poll the returned application status URL with a bounded deadline, and assert byteplus source plus signed artifact delivery without inventing provider responses or printing secrets.",
+                  "Update README.md or INTEGRATION_GUIDE.md with the exact live prerequisites, IGA project bpgorjozwd/master/overseas target, no-fallback failure policy, TTS limitation, and the distinction between local proof and preview proof; do not copy env values.",
+                  "Run the complete local command set and record exact results in this FEAT findings. Only after all local checks pass, use the existing linked GitHub/IGA deployment mechanism or pending deployment step; do not use Netlify or an unverified CLI.",
+                  "Against the exact resulting IGA preview URL, run npm run smoke:live and record separate outcomes for text, image/keyframes, video, signed artifacts, assembly, and Result \u0026 Library visibility; mark missing platform services as blocked with exact public errors."
+              ],
+    "acceptance_criteria":  [
+                                "Without IGA_PREVIEW_URL, smoke:live fails with a prerequisite message and performs no request; with the approved preview it never accepts fallback source as live success.",
+                                "The repository contains no committed env files, provider tokens, raw provider responses, or invented smoke fixtures.",
+                                "Deployment is tied to project bpgorjozwd, overseas scope, and master, and the exact preview is verified before reporting success."
+                            ],
+    "verification":  [
+                         "npm run test:unit \u0026\u0026 npm run test:integration \u0026\u0026 npm run test:browser",
+                         "npm run verify:byteplus-migration \u0026\u0026 npm run verify:phase2-assets",
+                         "npm run typecheck \u0026\u0026 npm run lint \u0026\u0026 npm run build",
+                         "npm run smoke:live"
+                     ],
+    "blocked_reason":  "Live deployment and preview smoke are blocked: q0rpr6j45 is only a confirmed preview for older commit 9b04d9d and must not be used for the current master; the exact prerequisite is a fresh IGA login followed by deployment of current master and a newly confirmed preview URL.",
+    "findings":  "Implemented scripts/live-smoke.mjs and npm run smoke:live. The smoke requires IGA_PREVIEW_URL before any fetch, sends demoMode=false to the real script/keyframe/video routes, uses project bpgorjozwd, polls the returned application status URL to a bounded deadline, rejects fallback/local source values, validates signed application artifact URLs, and uses Playwright to verify the returned result in the existing Result \u0026 Library browser flow without printing secrets or raw provider responses. Iteration 1 integration evidence: live job artifact projection supplies projectId and jobId ownership scope when fetching signed deliveries. Iteration 2 review fix changes the browser rehydration fixture to persist only safe application artifact references at /api/artifacts/{artifactId}/download; returned signed query URLs remain runtime-only and are never written to lumina-studio-wizard. Verification passed: npm run test:unit (15 files, 39 tests); npm run test:integration (11 files, 20 tests); npm run test:browser (4 Vitest files passed; Playwright 2 passed and 1 skipped); npm run typecheck; and npm run build on Next.js 14.2.35. npm run smoke:live was run and failed closed before any request with `smoke:live prerequisite missing: IGA_PREVIEW_URL. No request was made.` The only confirmed preview is deployment q0rpr6j45 for older commit 9b04d9d; it was not used for this commit and cannot verify the current master. No deployment was attempted because no current approved overseas preview or deployment mechanism is available. The exact next prerequisite is a fresh IGA login, deployment of current master to bpgorjozwd/master/overseas, confirmation of its new preview URL, then npm run smoke:live against that URL. Until then text, image/keyframes, video, signed artifacts, assembly, and Result \u0026 Library outcomes are blocked and unclaimed. No env/auth files, tokens, raw provider responses, or generated build artifacts were added. Iteration 3 review fixes: live smoke now requires LIVE_SMOKE_SOURCE_IMAGE_URL, uploads it through /api/artifacts/upload with project scope, carries the returned sourceArtifactId through keyframe/video requests, and hydrates the assembled artifact through scoped application redirects. It explicitly reports the source-upload prerequisite as blocked without that input and still rejects fallback/local output. npm run smoke:live was rerun and failed closed before any request because IGA_PREVIEW_URL is missing. No current overseas IGA preview or provider runtime was available, so text, image/keyframes, video, signed artifacts, assembly, and Result \u0026 Library live outcomes remain blocked."
 }

@@ -7,6 +7,7 @@ import { useWizardStore } from '@/lib/wizard/store';
 import type { GeneratedVideo, WizardStep } from '@/lib/wizard/types';
 import { toAPIStatus, type APIStatus } from '@/components/wizard/api-status-indicator';
 import { FALLBACK_VIDEO_URL } from '@/lib/wizard/fallback-data';
+import { artifactApplicationUrl } from '@/lib/wizard/artifact-url';
 import { buildDemoResult } from '@/lib/selection/demo';
 import { resolveSelection } from '@/lib/selection/contract';
 import { StepHeading } from '../step-heading';
@@ -282,17 +283,46 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
       throw new Error('Video job polling timed out');
     };
 
-    const mapVideos = (data: Record<string, any>): GeneratedVideo[] => {
+    const mapVideos = (data: Record<string, any>): { videos: GeneratedVideo[]; hasAssembly: boolean } => {
       const artifacts = Array.isArray(data.artifacts) ? data.artifacts : [];
       const artifactUrls = new Map<string, string>();
       artifacts.forEach((artifact: { artifactId?: string; downloadUrl?: string | null }) => {
         if (artifact.artifactId && artifact.downloadUrl) artifactUrls.set(artifact.artifactId, artifact.downloadUrl);
       });
       const values = data.videos || data.result?.videos || data.job?.result?.videos || [];
-      return (Array.isArray(values) ? values : []).map((video: GeneratedVideo) => ({
+      const scopedProjectId = data.projectId || data.job?.projectId || projectId;
+      const scopedJobId = data.jobId || data.job?.jobId || jobId;
+      const scenes = (Array.isArray(values) ? values : []).map((video: GeneratedVideo) => ({
         ...video,
-        videoUrl: video.videoUrl || (video.artifactId ? artifactUrls.get(video.artifactId) : '') || '',
+        kind: 'scene' as const,
+        videoUrl: artifactApplicationUrl(video.artifactId, scopedProjectId, scopedJobId) || (video.source === 'byteplus' ? '' : video.videoUrl || (video.artifactId ? artifactUrls.get(video.artifactId) : '') || ''),
+        posterUrl: artifactApplicationUrl(video.posterArtifactId, scopedProjectId, scopedJobId) || (video.source === 'byteplus' ? '' : video.posterUrl || (video.posterArtifactId ? artifactUrls.get(video.posterArtifactId) : '') || ''),
       }));
+      const assembly = data.assembly || data.result?.assembly || data.job?.result?.assembly;
+      const assemblyUrl = assembly?.artifactId
+        ? artifactApplicationUrl(assembly.artifactId, scopedProjectId, scopedJobId) || assembly.videoUrl || artifactUrls.get(assembly.artifactId) || ''
+        : '';
+      if (!assembly?.artifactId || !assemblyUrl) return { videos: scenes, hasAssembly: false };
+      const scene = scenes[0];
+      const finalVideo: GeneratedVideo = {
+        ...(scene || {
+          id: `assembly-${assembly.artifactId}`,
+          title: `${product.name || 'Generated'} - Final video`,
+          platform: product.platform,
+          posterUrl: '',
+          caption: script?.caption || '',
+          hashtags: script?.hashtags || '',
+          createdAt: new Date().toISOString(),
+        }),
+        id: `assembly-${assembly.artifactId}`,
+        kind: 'assembly',
+        title: `${product.name || scene?.title || 'Generated'} - Final video`,
+        artifactId: assembly.artifactId,
+        videoUrl: assemblyUrl,
+        status: assembly.status === 'succeeded' ? 'success' : 'partial',
+        source: assembly.source || 'byteplus',
+      };
+      return { videos: [finalVideo, ...scenes], hasAssembly: true };
     };
 
     try {
@@ -327,14 +357,15 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
       }
       if (sequence !== requestSequence.current) return;
 
-      const videos = mapVideos(data);
+      const mapped = mapVideos(data);
+      const videos = mapped.videos;
       const terminalStatus = data.status || data.job?.status;
       if (
         configuredMode.current &&
         (terminalStatus === 'succeeded' || terminalStatus === 'partial') &&
-        (videos.length === 0 || videos.some((video) => !video.videoUrl))
+        (!mapped.hasAssembly || videos.length === 0 || videos.some((video) => !video.videoUrl))
       ) {
-        throw new Error('Configured video delivery is not ready with a valid signed URL');
+        throw new Error('Configured video delivery is not ready with a valid signed URL for the assembled video');
       }
       if (data.jobId) {
         setPlatformReferences({
@@ -414,6 +445,7 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
   }, [
     demoMode,
     keyframes,
+    jobId,
     onStatusChange,
     product,
     projectId,

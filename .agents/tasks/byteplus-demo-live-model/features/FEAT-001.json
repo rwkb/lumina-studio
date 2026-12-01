@@ -1,27 +1,27 @@
-{
-  "id": "FEAT-001",
-  "type": "feat",
-  "description": "Make the configured end-to-end provider path usable and ownership-scoped without weakening capability evidence or fallback honesty.",
-  "status": "completed",
-  "steps": [
-    "Update lib/selection/decision-gates.ts to represent the approved DEC-001/002/003/005/007 decisions from .kiro/specs/selection-contract-alignment/decisions/unresolved-gates.md, while keeping DEC-006 and DEC-008 unresolved and retaining capability/evidence checks.",
-    "Add a stable projectId action to lib/wizard/store.ts without changing the persistence key/version; ensure it before source upload in components/wizard/steps/step-product-input.tsx and pass it into both upload paths in components/wizard/steps/product-image-field.tsx.",
-    "Add configured-mode fail-closed tests in tests/integration/live-mode-fail-closed.test.ts for script, keyframes, video dispatch, and project-scoped artifacts; assert no fallback result or local/provider URL is returned on missing prerequisites.",
-    "Preserve app/api/generate-script/route.ts, app/api/generate-keyframes/route.ts, app/api/generate-video/route.ts, app/api/jobs/[jobId]/route.ts, lib/api/byteplus-client.ts, lib/platform/byteplus-adapter.ts, and lib/platform/worker/video-job.ts contracts except for changes required by the project handoff tests.",
-    "Run the focused integration tests, full typecheck, and build; record any remaining provider/control-plane prerequisite in findings rather than bypassing the gate."
-  ],
-  "acceptance_criteria": [
-    "A configured product run has one stable projectId before source or keyframe artifacts are created, and the same project scope is accepted by later artifact reads.",
-    "Approved decision gates no longer block the approved configured path, but missing provider/execution evidence, control-plane configuration, credentials, or signed artifact delivery still returns a public byteplus failure and never fallback media.",
-    "The existing demo/no-network behavior remains unchanged and the browser still polls the application job status URL rather than Seedance directly."
-  ],
-  "verification": [
-    "npm run test:integration",
-    "npm run test:unit",
-    "npm run test:demo-no-network",
-    "npm run typecheck",
-    "npm run build"
-  ],
-  "blocked_reason": null,
-  "findings": "Implemented approved DEC-001/002/003/005/007 statuses while retaining unresolved DEC-006/008 and provider capability/evidence checks. Added stable ensureProjectId() without changing lumina-studio-wizard or STATE_VERSION=1; source upload and source-link upload now send the same projectId. Added configured-mode fail-closed coverage for script, keyframes, video dispatch, missing artifact prerequisites, and project-scoped delivery. Iteration 1 integration seam fix: live job artifact delivery now passes each artifact's projectId/jobId ownership scope when resolving signed URLs. Iteration 2 review fix added tests/integration/byteplus-adapter-scope.test.ts, which verifies a remote job projection resolves video, poster, and assembly deliveries and sends X-Project-Id and X-Job-Id on all three artifact requests. Verification passed: npm run test:unit (15 files, 39 tests), npm run test:integration (11 files, 20 tests), npm run test:browser (4 Vitest files passed; Playwright 2 passed and 1 skipped), npm run typecheck, and npm run build. npm run smoke:live remains blocked by the explicit missing IGA_PREVIEW_URL prerequisite and made no request. No IGA preview smoke or deployment was performed because no approved current preview, deployment CLI, or configured provider/control-plane/artifact runtime was available. Deployment-side BYTEPLUS_PLATFORM_MODE=byteplus, ARK_API_KEY, BYTEPLUS_REGION, provider/execution manifests, SEEDREEL_ALLOW_VERIFIED_PROVIDER_DISPATCH=true, control-plane and signed artifact URLs, and an approved overseas IGA preview remain required. Archive remains the existing Zustand generatedVideos/Result & Library persistence scope; a broader server-side archive remains open if required."
+﻿{
+    "id":  "FEAT-001",
+    "type":  "feat",
+    "description":  "Make the configured end-to-end provider path usable and ownership-scoped without weakening capability evidence or fallback honesty.",
+    "status":  "completed",
+    "steps":  [
+                  "Update lib/selection/decision-gates.ts to represent the approved DEC-001/002/003/005/007 decisions from .kiro/specs/selection-contract-alignment/decisions/unresolved-gates.md, while keeping DEC-006 and DEC-008 unresolved and retaining capability/evidence checks.",
+                  "Add a stable projectId action to lib/wizard/store.ts without changing the persistence key/version; ensure it before source upload in components/wizard/steps/step-product-input.tsx and pass it into both upload paths in components/wizard/steps/product-image-field.tsx.",
+                  "Add configured-mode fail-closed tests in tests/integration/live-mode-fail-closed.test.ts for script, keyframes, video dispatch, and project-scoped artifacts; assert no fallback result or local/provider URL is returned on missing prerequisites.",
+                  "Preserve app/api/generate-script/route.ts, app/api/generate-keyframes/route.ts, app/api/generate-video/route.ts, app/api/jobs/[jobId]/route.ts, lib/api/byteplus-client.ts, lib/platform/byteplus-adapter.ts, and lib/platform/worker/video-job.ts contracts except for changes required by the project handoff tests.",
+                  "Run the focused integration tests, full typecheck, and build; record any remaining provider/control-plane prerequisite in findings rather than bypassing the gate."
+              ],
+    "acceptance_criteria":  [
+                                "A configured product run has one stable projectId before source or keyframe artifacts are created, and the same project scope is accepted by later artifact reads.",
+                                "Approved decision gates no longer block the approved configured path, but missing provider/execution evidence, control-plane configuration, credentials, or signed artifact delivery still returns a public byteplus failure and never fallback media.",
+                                "The existing demo/no-network behavior remains unchanged and the browser still polls the application job status URL rather than Seedance directly."
+                            ],
+    "verification":  [
+                         "npm run test:integration",
+                         "npm run test:unit",
+                         "npm run test:demo-no-network",
+                         "npm run typecheck",
+                         "npm run build"
+                     ],
+    "blocked_reason":  null,
+    "findings":  "Implemented approved DEC-001/002/003/005/007 statuses while retaining unresolved DEC-006/008 and provider capability/evidence checks. Added stable ensureProjectId() without changing lumina-studio-wizard or STATE_VERSION=1; source upload and source-link upload now send the same projectId. Added configured-mode fail-closed coverage for script, keyframes, video dispatch, missing artifact prerequisites, and project-scoped delivery. Iteration 1 integration seam fix: live job artifact delivery now passes each artifact\u0027s projectId/jobId ownership scope when resolving signed URLs. Iteration 2 review fix added tests/integration/byteplus-adapter-scope.test.ts, which verifies a remote job projection resolves video, poster, and assembly deliveries and sends X-Project-Id and X-Job-Id on all three artifact requests. Verification passed: npm run test:unit (15 files, 39 tests), npm run test:integration (11 files, 20 tests), npm run test:browser (4 Vitest files passed; Playwright 2 passed and 1 skipped), npm run typecheck, and npm run build. npm run smoke:live remains blocked by the explicit missing IGA_PREVIEW_URL prerequisite and made no request. No IGA preview smoke or deployment was performed because no approved current preview, deployment CLI, or configured provider/control-plane/artifact runtime was available. Deployment-side BYTEPLUS_PLATFORM_MODE=byteplus, ARK_API_KEY, BYTEPLUS_REGION, provider/execution manifests, SEEDREEL_ALLOW_VERIFIED_PROVIDER_DISPATCH=true, control-plane and signed artifact URLs, and an approved overseas IGA preview remain required. Archive remains the existing Zustand generatedVideos/Result \u0026 Library persistence scope; a broader server-side archive remains open if required. Iteration 3 review fixes: browser artifact delivery now requires projectId and optional jobId ownership scope and redirects to the validated media URL; the UI uses scoped application artifact references instead of persisting signed query URLs. Focused verification after the fix: npm run test:unit passed (16 files, 42 tests), npm run test:integration passed (11 files, 20 tests), npm run test:browser passed (4 Vitest files; Playwright 2 passed, 1 skipped), npm run typecheck passed, npm run lint passed with existing img warnings only, npm run build passed, npm run verify:byteplus-migration passed, and npm run verify:phase2-assets passed. npm run smoke:live remained blocked before any request because IGA_PREVIEW_URL is missing."
 }

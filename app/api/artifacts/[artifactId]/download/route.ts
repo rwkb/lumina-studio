@@ -13,26 +13,22 @@ export async function GET(
   const requestId = crypto.randomUUID();
   const config = getPlatformConfig();
   const artifactId = params.artifactId;
+  const projectId = request.nextUrl.searchParams.get('projectId') || undefined;
+  const jobId = request.nextUrl.searchParams.get('jobId') || undefined;
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(artifactId)) {
     return errorResponse(requestId, startedAt, 'Artifact ID is invalid', 400, config.mode);
+  }
+  if (!projectId || !/^[A-Za-z0-9_-]{1,128}$/.test(projectId) || (jobId && !/^[A-Za-z0-9_-]{1,128}$/.test(jobId))) {
+    return errorResponse(requestId, startedAt, 'Artifact ownership scope is required', 400, config.mode, 'artifact_ownership_required');
   }
 
   try {
     const adapter = getPlatformAdapter(config);
-    const delivery = await adapter.getArtifact(artifactId, requestId);
+    const delivery = await adapter.getArtifact(artifactId, requestId, { projectId, ...(jobId ? { jobId } : {}) });
     if (!delivery || !delivery.downloadUrl || !isArtifactUrlAllowed(delivery.downloadUrl, config)) {
       return errorResponse(requestId, startedAt, 'Artifact is not ready', 404, config.mode);
     }
-    return NextResponse.json({
-      source: config.mode,
-      status: 'success',
-      requestId,
-      elapsedMs: Date.now() - startedAt,
-      artifactId,
-      downloadUrl: delivery.downloadUrl,
-      expiresAt: delivery.expiresAt,
-      metadata: { adapter: config.mode, signed: config.mode === 'byteplus' },
-    });
+    return NextResponse.redirect(new URL(delivery.downloadUrl, request.url), 307);
   } catch (error) {
     if (isAdapterError(error)) return errorResponse(requestId, startedAt, error.publicMessage, error.statusCode, config.mode);
     return errorResponse(requestId, startedAt, 'Artifact delivery is unavailable', 503, config.mode);

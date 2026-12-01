@@ -16,6 +16,11 @@ import type {
 
 // State version for migration handling
 const STATE_VERSION = 1;
+const APPLICATION_ARTIFACT_URL = /^\/api\/artifacts\/[A-Za-z0-9_-]{1,128}\/download\?/;
+
+function isPersistableArtifactUrl(value: string): boolean {
+  return APPLICATION_ARTIFACT_URL.test(value) && !/[?&](?:X-Amz-[^=]+|sig|signature|token)=/i.test(value);
+}
 
 export const EMPTY_PRODUCT: ProductDraft = {
   imageUrl: null,
@@ -204,7 +209,11 @@ export const useWizardStore = create<WizardState>()(
         selectedKeyframeIds: state.selectedKeyframeIds,
         generatedVideos: state.generatedVideos.map((video) =>
           video.source === 'byteplus'
-            ? { ...video, videoUrl: '', posterUrl: '' }
+            ? {
+                ...video,
+                videoUrl: isPersistableArtifactUrl(video.videoUrl) ? video.videoUrl : '',
+                posterUrl: isPersistableArtifactUrl(video.posterUrl) ? video.posterUrl : '',
+              }
             : video,
         ),
         demoMode: state.demoMode,

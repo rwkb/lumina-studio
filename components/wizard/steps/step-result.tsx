@@ -102,6 +102,7 @@ export function StepResult({ onNavigate }: StepResultProps) {
                   controls
                   playsInline
                   onError={(e) => {
+                    if (latestVideo.source === 'byteplus') return;
                     // Apply the local fallback at most once to prevent fallback loops.
                     if (e.currentTarget.dataset.fallbackApplied === 'true') return;
                     e.currentTarget.dataset.fallbackApplied = 'true';

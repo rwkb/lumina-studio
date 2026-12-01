@@ -150,6 +150,8 @@ function verifyVideoResult(value, outcomes) {
   });
   const assembly = requireObject('assembly', value.assembly, 'The live job did not return an assembly record.');
   if (typeof assembly.artifactId !== 'string') throw new SmokeError('assembly', 'The live job did not return an assembled artifact reference.');
+  if (typeof assembly.videoUrl !== 'string') throw new SmokeError('assembly', 'The live job did not return a signed assembled video URL.');
+  assertSignedUrl('signed artifacts', assembly.videoUrl);
   outcomes.assembly = 'passed';
 
   if (!Array.isArray(value.artifacts)) throw new SmokeError('signed artifacts', 'The live job did not return artifact records.');
@@ -161,9 +163,12 @@ function verifyVideoResult(value, outcomes) {
   outcomes['signed artifacts'] = 'passed';
 }
 
-function artifactApplicationUrl(base, artifactId) {
+function artifactApplicationUrl(base, artifactId, projectId = PROJECT_ID, jobId) {
   if (typeof artifactId !== 'string' || !artifactId) throw new SmokeError('Result & Library', 'A live result is missing an artifact reference for browser rehydration.');
-  return endpoint(base, `/api/artifacts/${encodeURIComponent(artifactId)}/download`);
+  const url = new URL(endpoint(base, `/api/artifacts/${encodeURIComponent(artifactId)}/download`));
+  url.searchParams.set('projectId', projectId);
+  if (jobId) url.searchParams.set('jobId', jobId);
+  return url.toString();
 }
 
 async function verifyLibraryInBrowser(base, input, outcomes) {
@@ -173,28 +178,47 @@ async function verifyLibraryInBrowser(base, input, outcomes) {
   } catch {
     throw new SmokeError('Result & Library', 'Playwright is unavailable for the browser Result & Library check.');
   }
-  const video = input.result.videos[0];
+  const scene = input.result.videos[0];
+  const assembly = requireObject('Result & Library', input.result.assembly, 'The live result is missing its assembled artifact.');
   const keyframes = input.keyframes.map((keyframe) => ({
     ...keyframe,
-    // Signed delivery URLs are runtime-only. Persist application artifact references so
-    // Zustand's normalizer can rehydrate the browser library without storing credentials.
-    imageUrl: artifactApplicationUrl(base, keyframe.artifactId),
+    // Signed delivery URLs are runtime-only. Persist scoped application references.
+    imageUrl: artifactApplicationUrl(base, keyframe.artifactId, PROJECT_ID),
   }));
-  const videoUrl = artifactApplicationUrl(base, video.artifactId);
-  const posterUrl = artifactApplicationUrl(base, video.posterArtifactId || input.keyframes[0].artifactId);
+  const sourceImageUrl = artifactApplicationUrl(base, input.sourceArtifactId, PROJECT_ID);
+  const posterUrl = artifactApplicationUrl(base, scene.posterArtifactId || input.keyframes[0].artifactId, PROJECT_ID, input.jobId);
+  const finalVideo = {
+    ...scene,
+    id: `assembly-${assembly.artifactId}`,
+    kind: 'assembly',
+    title: `${input.product.name} - Final video`,
+    artifactId: assembly.artifactId,
+    videoUrl: artifactApplicationUrl(base, assembly.artifactId, PROJECT_ID, input.jobId),
+    posterUrl,
+    platformMode: 'byteplus',
+    fulfillment: 'fulfilled',
+    status: 'success',
+  };
   const persisted = {
     state: {
       version: 1,
       currentStep: 5,
-      product: { ...input.product, imageUrl: artifactApplicationUrl(base, input.keyframes[0].artifactId), imageSource: 'url' },
+      product: { ...input.product, imageUrl: sourceImageUrl, imageSource: 'url' },
       script: input.script,
       keyframes,
       selectedKeyframeIds: keyframes.map((keyframe) => keyframe.id),
-      generatedVideos: [{ ...video, videoUrl, posterUrl, platformMode: 'byteplus', fulfillment: 'fulfilled' }],
+      generatedVideos: [finalVideo, ...input.result.videos.map((video) => ({
+        ...video,
+        kind: 'scene',
+        videoUrl: artifactApplicationUrl(base, video.artifactId, PROJECT_ID, input.jobId),
+        posterUrl: artifactApplicationUrl(base, video.posterArtifactId || input.keyframes[0].artifactId, PROJECT_ID, input.jobId),
+        platformMode: 'byteplus',
+        fulfillment: 'fulfilled',
+      }))],
       demoMode: false,
       projectId: PROJECT_ID,
       jobId: input.jobId,
-      sourceArtifactId: undefined,
+      sourceArtifactId: input.sourceArtifactId,
       artifacts: input.result.artifacts.filter((artifact) => typeof artifact.artifactId === 'string').map((artifact) => ({ artifactId: artifact.artifactId, kind: artifact.kind })),
       telemetry: { script: { source: 'byteplus', status: 'success' }, keyframes: { source: 'byteplus', status: 'success' }, video: { source: 'byteplus', status: input.result.status === 'partial' ? 'partial' : 'success' } },
     },
@@ -221,6 +245,7 @@ async function verifyLibraryInBrowser(base, input, outcomes) {
 
 async function main() {
   const outcomes = {
+    'source upload': 'not-run',
     text: 'not-run',
     'image/keyframes': 'not-run',
     video: 'not-run',
@@ -244,9 +269,16 @@ async function main() {
     return;
   }
 
+  const sourceImageUrl = process.env.LIVE_SMOKE_SOURCE_IMAGE_URL?.trim();
+  if (!sourceImageUrl) {
+    console.error('smoke:live blocked (source upload): LIVE_SMOKE_SOURCE_IMAGE_URL is required to verify source-artifact upload and ownership. No request was made.');
+    process.exitCode = 1;
+    return;
+  }
+
   const product = {
-    imageUrl: null,
-    imageSource: null,
+    imageUrl: sourceImageUrl,
+    imageSource: 'url',
     name: 'Live smoke product',
     description: 'A lightweight skincare ritual with a calm, considered finish.',
     brandNotes: 'Keep the product as the visual focus.',
@@ -257,6 +289,16 @@ async function main() {
   };
 
   try {
+    const sourceResponse = await requestJson(endpoint(base, '/api/artifacts/upload'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ demoMode: false, projectId: PROJECT_ID, kind: 'source-image', sourceUrl: sourceImageUrl }),
+    }, 'source upload');
+    assertBytePlus('source upload', sourceResponse, false);
+    const sourceArtifactId = sourceResponse.artifact?.artifactId;
+    if (typeof sourceArtifactId !== 'string' || !sourceArtifactId) throw new SmokeError('source upload', 'The live source upload did not return an artifact reference.');
+    outcomes['source upload'] = 'passed';
+
     const scriptResponse = await requestJson(endpoint(base, '/api/generate-script'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -269,7 +311,7 @@ async function main() {
     const keyframeResponse = await requestJson(endpoint(base, '/api/generate-keyframes'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ product, script, projectId: PROJECT_ID, demoMode: false }),
+      body: JSON.stringify({ product, script, projectId: PROJECT_ID, sourceArtifactId, demoMode: false }),
     }, 'image/keyframes');
     assertBytePlus('image/keyframes', keyframeResponse);
     const keyframes = requireKeyframes(keyframeResponse);
@@ -278,7 +320,7 @@ async function main() {
     const videoResponse = await requestJson(endpoint(base, '/api/generate-video'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ product, script, keyframes, projectId: PROJECT_ID, demoMode: false }),
+      body: JSON.stringify({ product, script, keyframes, projectId: PROJECT_ID, sourceArtifactId, demoMode: false }),
     }, 'video');
     assertBytePlus('video', videoResponse);
     const statusUrl = requireJob(videoResponse);
@@ -286,7 +328,7 @@ async function main() {
     const deadlineAt = Date.now() + (Number.isFinite(deadlineMs) && deadlineMs > 0 ? Math.min(deadlineMs, 30 * 60 * 1_000) : DEFAULT_DEADLINE_MS);
     const completed = await pollJob(statusUrl, outcomes, deadlineAt);
     verifyVideoResult(completed, outcomes);
-    await verifyLibraryInBrowser(base, { product, script, keyframes, jobId: videoResponse.jobId, result: completed }, outcomes);
+    await verifyLibraryInBrowser(base, { product, script, keyframes, sourceArtifactId, jobId: videoResponse.jobId, result: completed }, outcomes);
 
     console.log(`smoke:live passed: ${JSON.stringify(outcomes)}`);
   } catch (error) {
