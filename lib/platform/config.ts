@@ -71,5 +71,9 @@ export function getPlatformConfig(input: PlatformConfigInput = {}): PlatformConf
   return { mode: 'byteplus', region, controlPlaneBaseUrl, artifactUploadBaseUrl, artifactDeliveryBaseUrl, ...(missing.length > 0 ? { configurationError: `BytePlus platform configuration is incomplete (${missing.join(', ')})` } : {}) };
 }
 export function isConfiguredBytePlus(config: PlatformConfig): boolean { return config.mode === 'byteplus' && !config.configurationError; }
+export function hasCompleteLiveSeedanceDurationMap(config: PlatformConfig): boolean {
+  const map = config.liveSeedanceDurationMap;
+  return Boolean(map && ['15', '30', '60'].every((duration) => map[duration as '15' | '30' | '60'] !== undefined));
+}
 export function isLocalProviderEnabled(config: PlatformConfig): boolean { return config.mode === 'local' && config.localProviderEnabled === true; }
 export function publicConfigurationError(config: PlatformConfig): string | undefined { return config.mode === 'byteplus' ? config.configurationError : undefined; }

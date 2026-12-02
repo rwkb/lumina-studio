@@ -6,6 +6,7 @@ vi.mock('node:dns/promises', () => ({ default: { lookup: vi.fn(async () => [{ ad
 import { POST as generateScript } from '@/app/api/generate-script/route';
 import { POST as generateKeyframes } from '@/app/api/generate-keyframes/route';
 import { POST as generateVideo } from '@/app/api/generate-video/route';
+import { GET as getAvailability } from '@/app/api/selection-availability/route';
 import { GET as getJob } from '@/app/api/jobs/[jobId]/route';
 import { GET as proxyMedia } from '@/app/api/live-media/route';
 
@@ -46,6 +47,17 @@ describe('direct live-demo routes', () => {
     expect(response.status).toBe(503);
     expect((await response.json()).error.code).toBe('provider_capability_unverified');
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('requires a complete duration map before advertising paid live mode', async () => {
+    liveEnv();
+    vi.stubEnv('BYTEPLUS_SEEDANCE_DURATION_MAP', '{"15":15}');
+    const unavailable = await getAvailability(new NextRequest('https://preview.example/api/selection-availability?liveDemo=true'));
+    expect((await unavailable.json()).liveDemoAvailable).toBe(false);
+
+    vi.stubEnv('BYTEPLUS_SEEDANCE_DURATION_MAP', '{"15":15,"30":30,"60":60}');
+    const available = await getAvailability(new NextRequest('https://preview.example/api/selection-availability?liveDemo=true'));
+    expect((await available.json()).liveDemoAvailable).toBe(true);
   });
 
   it('uses server credentials and preserves the direct provider request shape', async () => {

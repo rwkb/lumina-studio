@@ -231,7 +231,7 @@ export function StepScriptReview({ onNavigate, onStatusChange }: StepScriptRevie
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 90000);
       
-      const response = await fetch('/api/generate-script', {
+      const response = await fetch(previewApiUrl('/api/generate-script'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ product, variant: nextVariant, demoMode, liveDemo }),

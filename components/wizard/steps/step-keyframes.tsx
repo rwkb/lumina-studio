@@ -268,7 +268,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
 
       const script = useWizardStore.getState().script;
       
-      const response = await fetch('/api/generate-keyframes', {
+      const response = await fetch(previewApiUrl('/api/generate-keyframes'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
