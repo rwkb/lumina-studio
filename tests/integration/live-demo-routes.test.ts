@@ -23,6 +23,7 @@ function liveEnv(): void {
   vi.stubEnv('BYTEPLUS_SEED_LLM_MODEL', 'seed-llm');
   vi.stubEnv('BYTEPLUS_SEEDREAM_MODEL', 'seedream');
   vi.stubEnv('BYTEPLUS_SEEDANCE_MODEL', 'seedance');
+  vi.stubEnv('BYTEPLUS_SEEDANCE_DURATION_MAP', '{"15":15,"30":30,"60":60}');
 }
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
@@ -35,6 +36,16 @@ describe('direct live-demo routes', () => {
     const body = await response.json();
     expect(body.error.code).toBe('live_demo_unavailable');
     expect(JSON.stringify(body)).not.toContain('server-secret');
+  });
+
+  it('fails closed when a required live provider variable is absent', async () => {
+    liveEnv();
+    vi.stubEnv('BYTEPLUS_API_BASE', '');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const response = await generateScript(request('/api/generate-script', { product, liveDemo: true }));
+    expect(response.status).toBe(503);
+    expect((await response.json()).error.code).toBe('provider_capability_unverified');
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('uses server credentials and preserves the direct provider request shape', async () => {
@@ -100,6 +111,39 @@ describe('direct live-demo routes', () => {
     expect(statusBody.videos[0].proxyUrl).toContain('/api/live-media');
     expect(JSON.stringify(statusBody)).not.toContain('server-secret');
     expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports video unavailable without an explicit duration mapping', async () => {
+    liveEnv();
+    vi.stubEnv('BYTEPLUS_SEEDANCE_DURATION_MAP', '');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const response = await generateVideo(request('/api/generate-video', { product, script, keyframes, liveDemo: true }));
+    expect(response.status).toBe(503);
+    expect((await response.json()).error.code).toBe('live_duration_unavailable');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['15s', 15],
+    ['30s', 30],
+    ['60s', 60],
+  ] as const)('uses the explicit provider duration for %s while preserving the selected duration', async (duration, providerDuration) => {
+    liveEnv();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/contents/generations/tasks')) {
+        const payload = JSON.parse(String(init?.body));
+        expect(payload.duration).toBe(providerDuration);
+        return new Response(JSON.stringify({ id: `task-live-${duration}` }), { status: 200 });
+      }
+      throw new Error(`unexpected network call: ${String(input)}`);
+    });
+    const response = await generateVideo(request('/api/generate-video', { product: { ...product, duration }, script, keyframes, liveDemo: true }));
+    const body = await response.json();
+    expect(response.status).toBe(202);
+    expect(body.selectedDurationSeconds).toBe(Number.parseInt(duration, 10));
+    expect(body.actualDurationSeconds).toBe(providerDuration);
+    expect(body.statusUrl).toContain(`selectedDurationSeconds=${Number.parseInt(duration, 10)}`);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
   it('forwards validated range media without provider credentials', async () => {

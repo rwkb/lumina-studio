@@ -18,7 +18,7 @@ export async function POST(request: NextRequest) {
     const selection = resolveSelection(selectionFields(product));
     config = getPlatformConfig({ demoMode, liveDemo }); configured = config.mode === 'byteplus';
     if (liveDemo && !config.liveDemo) return publicErrorResponse(requestId, startedAt, 'live_demo_unavailable', 'Live demo mode is not enabled for this preview.', 503, config.mode);
-    const gate = selectionGate(selection, config.mode, 'script');
+    const gate = config.liveDemo ? undefined : selectionGate(selection, config.mode, 'script');
     if (gate) return publicErrorResponse(requestId, startedAt, gate.code, gate.message, gate.status, config.mode);
     if (configured && (!isConfiguredBytePlus(config) || !process.env.ARK_API_KEY)) return publicErrorResponse(requestId, startedAt, 'provider_capability_unverified', config.configurationError || 'Configured script generation is unavailable.', 503, config.mode);
     const script = await generateScript(product as ProductDraft, variant, { demoMode: demoMode || config.mode !== 'byteplus', failClosed: configured, liveDemo: config.liveDemo });

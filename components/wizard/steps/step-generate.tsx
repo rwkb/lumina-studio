@@ -14,6 +14,7 @@ import { resolveSelection } from '@/lib/selection/contract';
 import { StepHeading } from '../step-heading';
 import { WizardActions } from '../wizard-actions';
 import { Button } from '@/components/ui/button';
+import { previewApiUrl } from '@/lib/wizard/api/preview-auth';
 
 interface VideoPlayerCardProps {
   video: GeneratedVideo;
@@ -340,7 +341,7 @@ export function StepGenerate({ onNavigate, onStatusChange }: StepGenerateProps) 
     try {
       const response = statusUrlOverride
         ? await fetch(statusUrlOverride, { signal: controller.signal })
-        : await fetch('/api/generate-video', {
+        : await fetch(previewApiUrl('/api/generate-video'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

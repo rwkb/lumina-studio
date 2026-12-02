@@ -24,6 +24,11 @@ export async function GET(
       const statusUrl = new URL(`/api/jobs/${encodeURIComponent(jobId)}`, request.url);
       copyLivePreviewAuthQuery(request.url, statusUrl);
       statusUrl.searchParams.set('liveDemo', 'true');
+      const selectedDurationSeconds = Number(request.nextUrl.searchParams.get('selectedDurationSeconds'));
+      const providerDurationSeconds = Number(request.nextUrl.searchParams.get('providerDurationSeconds'));
+      const durationMetadata = Number.isFinite(selectedDurationSeconds)
+        ? { selected: { durationSeconds: selectedDurationSeconds }, ...(Number.isFinite(providerDurationSeconds) ? { actualDurationSeconds: providerDurationSeconds } : {}) }
+        : {};
       const response: Record<string, unknown> = {
         jobId,
         taskId: result.taskId,
@@ -31,10 +36,11 @@ export async function GET(
         platformMode: 'byteplus',
         status: result.status,
         liveDemo: true,
+        ...durationMetadata,
         requestId,
         elapsedMs: Date.now() - startedAt,
         statusUrl: statusUrl.toString(),
-        metadata: { source: 'byteplus', platformMode: 'byteplus', taskId: result.taskId, liveDemo: true, disclosure: 'Live demo output uses provider URLs and is not a durable cross-user archive.' },
+        metadata: { source: 'byteplus', platformMode: 'byteplus', taskId: result.taskId, liveDemo: true, ...durationMetadata, disclosure: 'Live demo output uses provider URLs and is not a durable cross-user archive.' },
       };
       if (result.status === 'succeeded' && result.videoUrl) {
         const videoUrl = await validateProviderMediaUrl(result.videoUrl, 'video');
@@ -53,8 +59,8 @@ export async function GET(
         response.proxyUrl = videoProxyUrl;
         response.posterUrl = posterUrl;
         response.proxyPosterUrl = posterUrl;
-        response.videos = [{ id: `live-${result.taskId}`, title: 'Live demo video', platform: 'TikTok', posterUrl, proxyPosterUrl: posterUrl, videoUrl: videoProxyUrl, proxyUrl: videoProxyUrl, caption: '', hashtags: '', createdAt: new Date().toISOString(), source: 'byteplus', status: 'success', taskId: result.taskId }];
-        response.assembly = { videoUrl: videoProxyUrl, proxyUrl: videoProxyUrl, posterUrl, proxyPosterUrl: posterUrl, source: 'byteplus', status: 'success' };
+        response.videos = [{ id: `live-${result.taskId}`, title: 'Live demo video', platform: 'TikTok', posterUrl, proxyPosterUrl: posterUrl, videoUrl: videoProxyUrl, proxyUrl: videoProxyUrl, caption: '', hashtags: '', createdAt: new Date().toISOString(), source: 'byteplus', status: 'success', taskId: result.taskId, ...durationMetadata }];
+        response.assembly = { videoUrl: videoProxyUrl, proxyUrl: videoProxyUrl, posterUrl, proxyPosterUrl: posterUrl, source: 'byteplus', status: 'success', ...durationMetadata };
         response.disclosure = 'Live demo output uses provider URLs and is not a durable cross-user archive.';
       }
       if (result.status === 'failed' || result.status === 'cancelled') response.error = { code: 'provider_task_failed', message: 'The live video task failed.' };

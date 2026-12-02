@@ -14,6 +14,7 @@ import { artifactApplicationUrl } from '@/lib/wizard/artifact-url';
 import { StepHeading } from '../step-heading';
 import { WizardActions } from '../wizard-actions';
 import { Button } from '@/components/ui/button';
+import { previewApiUrl } from '@/lib/wizard/api/preview-auth';
 
 interface KeyframeCardProps {
   keyframe: Keyframe;
@@ -185,7 +186,7 @@ export function StepKeyframes({ onNavigate, onStatusChange }: StepKeyframesProps
           setIsLoading(true);
           timeoutId = setTimeout(() => controller.abort(), 60000);
 
-          const response = await fetch('/api/generate-keyframes', {
+          const response = await fetch(previewApiUrl('/api/generate-keyframes'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ product, script, demoMode, liveDemo, projectId, sourceArtifactId }),

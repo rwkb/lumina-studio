@@ -97,15 +97,20 @@ export function SADemoTelemetry({
         </CollapsibleTrigger>
         <div className="flex flex-wrap items-center gap-4">
           {liveDemoAvailable && (
-            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-ink-600">
-              Live Model Demo (BytePlus)
-              <Switch
-                checked={liveDemo}
-                onCheckedChange={onLiveDemoChange}
-                disabled={demoMode}
-                aria-label="Enable BytePlus Live Model Demo"
-              />
-            </label>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-ink-600">
+              <label className="flex cursor-pointer items-center gap-2">
+                Live Model Demo (BytePlus)
+                <Switch
+                  checked={liveDemo}
+                  onCheckedChange={onLiveDemoChange}
+                  disabled={demoMode}
+                  aria-label="Enable BytePlus Live Model Demo"
+                />
+              </label>
+              <span className="rounded-full bg-amber-100 px-2 py-1 text-amber-800">
+                Uses provider quota; media expires and stays browser-local.
+              </span>
+            </div>
           )}
           <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-ink-600">
             Cached/Demo Fallback Mode

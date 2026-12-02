@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
     const selection = resolveSelection(selectionFields(product));
     config = getPlatformConfig({ demoMode, liveDemo }); configured = config.mode === 'byteplus';
     if (liveDemo && !config.liveDemo) return publicErrorResponse(requestId, startedAt, 'live_demo_unavailable', 'Live demo mode is not enabled for this preview.', 503, config.mode);
-    const gate = selectionGate(selection, config.mode, 'keyframes');
+    const gate = config.liveDemo ? undefined : selectionGate(selection, config.mode, 'keyframes');
     if (gate) return publicErrorResponse(requestId, startedAt, gate.code, gate.message, gate.status, config.mode);
     if (regenerateIndex !== undefined && regenerateIndex >= KEYFRAME_LABELS.length) return publicErrorResponse(requestId, startedAt, 'invalid_selection', 'The selected keyframe is invalid.', 400, config.mode);
     if (configured && (!isConfiguredBytePlus(config) || !process.env.ARK_API_KEY)) return publicErrorResponse(requestId, startedAt, 'provider_capability_unverified', config.configurationError || 'Configured keyframe generation is unavailable.', 503, config.mode);

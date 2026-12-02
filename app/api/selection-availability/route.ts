@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { buildSelectionAvailability } from '@/lib/selection/availability';
-import { getPlatformConfig } from '@/lib/platform/config';
+import { getPlatformConfig, isConfiguredBytePlus } from '@/lib/platform/config';
 import { loadExecutionCapabilities } from '@/lib/platform/execution-capabilities';
 import { loadSeedanceCapabilities, capabilityEvidenceApproved } from '@/lib/provider/seedance-capabilities';
 import { publicErrorResponse } from '@/lib/platform/http';
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   const provider = config.mode === 'byteplus' ? await loadSeedanceCapabilities() : undefined;
   const execution = config.mode === 'byteplus' ? await loadExecutionCapabilities() : undefined;
   const dispatchApproved = process.env.SEEDREEL_ALLOW_VERIFIED_PROVIDER_DISPATCH === 'true' && Boolean(provider?.manifest && capabilityEvidenceApproved(provider.manifest));
-  const liveDemoAvailable = requestedLiveDemo && config.liveDemo === true && Boolean(process.env.ARK_API_KEY && process.env.BYTEPLUS_API_BASE && process.env.BYTEPLUS_SEED_LLM_MODEL && process.env.BYTEPLUS_SEEDREAM_MODEL && process.env.BYTEPLUS_SEEDANCE_MODEL);
+  const liveDemoAvailable = requestedLiveDemo && config.liveDemo === true && isConfiguredBytePlus(config);
   const response = NextResponse.json({ ...buildSelectionAvailability(config.mode, provider?.manifest, execution?.manifest, dispatchApproved), liveDemoAvailable }, { status: 200, headers: { 'Cache-Control': 'private, no-store' } });
   response.headers.set('X-Request-Id', requestId);
   return response;

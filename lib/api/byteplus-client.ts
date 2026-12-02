@@ -76,11 +76,11 @@ export class BytePlusClientError extends Error {
 }
 
 function getConfig() {
-  const API_BASE = process.env.BYTEPLUS_API_BASE || 'https://ark.ap-southeast.bytepluses.com/api/v3';
+  const API_BASE = process.env.BYTEPLUS_API_BASE?.trim();
   const API_KEY = process.env.ARK_API_KEY;
-  const SEED_LLM_MODEL = process.env.BYTEPLUS_SEED_LLM_MODEL || 'dola-seed-2-1-turbo-260628';
-  const SEEDREAM_MODEL = process.env.BYTEPLUS_SEEDREAM_MODEL || 'seedream-5-0-260128';
-  const SEEDANCE_MODEL = process.env.BYTEPLUS_SEEDANCE_MODEL || 'seedance-1-0-pro-fast-251015';
+  const SEED_LLM_MODEL = process.env.BYTEPLUS_SEED_LLM_MODEL?.trim();
+  const SEEDREAM_MODEL = process.env.BYTEPLUS_SEEDREAM_MODEL?.trim();
+  const SEEDANCE_MODEL = process.env.BYTEPLUS_SEEDANCE_MODEL?.trim();
 
   return { API_BASE, API_KEY, SEED_LLM_MODEL, SEEDREAM_MODEL, SEEDANCE_MODEL };
 }
@@ -173,8 +173,8 @@ export async function generateTextWithMetadata(
   const startedAt = Date.now();
   const { API_BASE, API_KEY, SEED_LLM_MODEL } = getConfig();
 
-  if (!API_KEY) {
-    throw new BytePlusClientError('BytePlus credentials are not configured', {
+  if (!API_KEY || !API_BASE || !SEED_LLM_MODEL) {
+    throw new BytePlusClientError('BytePlus live configuration is incomplete', {
       code: 'configuration',
       elapsedMs: 0,
     });
@@ -238,8 +238,8 @@ export async function generateImageFromPromptWithMetadata(
   const startedAt = Date.now();
   const { API_BASE, API_KEY, SEEDREAM_MODEL } = getConfig();
 
-  if (!API_KEY) {
-    throw new BytePlusClientError('BytePlus credentials are not configured', {
+  if (!API_KEY || !API_BASE || !SEEDREAM_MODEL) {
+    throw new BytePlusClientError('BytePlus live configuration is incomplete', {
       code: 'configuration',
       elapsedMs: 0,
     });
@@ -293,7 +293,7 @@ export async function createSeedanceTask(scene: PlannedSceneInput, dispatch: See
   const startedAt = Date.now();
   const { API_BASE, API_KEY } = getConfig();
   const { capability, execution, admission, plan } = dispatch;
-  if (!API_KEY) throw new BytePlusClientError('BytePlus credentials are not configured', { code: 'configuration' });
+  if (!API_KEY || !API_BASE) throw new BytePlusClientError('BytePlus live configuration is incomplete', { code: 'configuration' });
   if (!admission.admitted || execution.verificationStatus !== 'verified' || execution.revision !== plan.executionRevision || capability.revision !== plan.capabilityRevision || !plan.scenes.some((candidate) => candidate.sceneId === scene.sceneId) || !capabilityEvidenceApproved(capability) || process.env.SEEDREEL_ALLOW_VERIFIED_PROVIDER_DISPATCH !== 'true') throw new BytePlusClientError('Seedance dispatch admission is not approved', { code: 'configuration' });
   const encoded = encodeSeedanceScene(scene, capability);
   const { data, requestId } = await requestWithRetry(`${API_BASE}/contents/generations/tasks`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${API_KEY}`, ...(scene.idempotencyKey ? { 'X-Idempotency-Key': scene.idempotencyKey } : {}) }, body: JSON.stringify(encoded) }, { deadlineMs: capability.execution.perTaskDeadlineSeconds * 1000, startedAt });
@@ -310,7 +310,7 @@ export async function pollSeedanceTask(taskId: string, dispatch: SeedanceDispatc
   if (!/^[A-Za-z0-9._:-]{1,256}$/.test(taskId)) throw new BytePlusClientError('BytePlus task ID is invalid', { code: 'provider' });
   const startedAt = Date.now();
   const { API_BASE, API_KEY } = getConfig();
-  if (!API_KEY) throw new BytePlusClientError('BytePlus credentials are not configured', { code: 'configuration' });
+  if (!API_KEY || !API_BASE) throw new BytePlusClientError('BytePlus live configuration is incomplete', { code: 'configuration' });
   const deadlineMs = capability.execution.perTaskDeadlineSeconds * 1000;
   let pollDelayMs = 1_000;
   let lastRequestId: string | undefined;
@@ -351,7 +351,7 @@ export async function createLiveSeedanceTask(input: {
 }): Promise<LiveSeedanceTaskResult> {
   const startedAt = Date.now();
   const { API_BASE, API_KEY, SEEDANCE_MODEL } = getConfig();
-  if (!API_KEY) throw new BytePlusClientError('BytePlus credentials are not configured', { code: 'configuration' });
+  if (!API_KEY || !API_BASE || !SEEDANCE_MODEL) throw new BytePlusClientError('BytePlus live configuration is incomplete', { code: 'configuration' });
   const { data, requestId } = await requestWithRetry(`${API_BASE}/contents/generations/tasks`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${API_KEY}` },
@@ -367,7 +367,7 @@ export async function readLiveSeedanceTask(taskId: string): Promise<LiveSeedance
   if (!/^[A-Za-z0-9._:-]{1,256}$/.test(taskId)) throw new BytePlusClientError('BytePlus task ID is invalid', { code: 'provider' });
   const startedAt = Date.now();
   const { API_BASE, API_KEY } = getConfig();
-  if (!API_KEY) throw new BytePlusClientError('BytePlus credentials are not configured', { code: 'configuration' });
+  if (!API_KEY || !API_BASE) throw new BytePlusClientError('BytePlus live configuration is incomplete', { code: 'configuration' });
   const { data, requestId } = await requestWithRetry(`${API_BASE}/contents/generations/tasks/${encodeURIComponent(taskId)}`, { headers: { Authorization: `Bearer ${API_KEY}` } }, { deadlineMs: 30_000, startedAt });
   const rawStatus = String(data.status || data.task_status || '').toLowerCase();
   const status: LiveSeedanceStatusResult['status'] = rawStatus === 'completed' || rawStatus === 'succeeded' || rawStatus === 'success' ? 'succeeded' : rawStatus === 'failed' ? 'failed' : rawStatus === 'cancelled' || rawStatus === 'canceled' ? 'cancelled' : rawStatus === 'running' || rawStatus === 'processing' ? 'running' : 'queued';

@@ -132,7 +132,7 @@ export async function generateScript(
   const failClosed = options?.failClosed === true;
   const platform = getPlatformConfig({ liveDemo: options?.liveDemo });
   const selection = resolveSelection({ platform: product.platform, style: product.style, duration: product.duration, language: product.language, ...(product.custom ? { custom: product.custom } : {}) });
-  const gate = selectionGate(selection, platform.mode, 'script');
+  const gate = options?.liveDemo ? undefined : selectionGate(selection, platform.mode, 'script');
   const configuredProviderAllowed = isConfiguredBytePlus(platform) && Boolean(process.env.ARK_API_KEY) && !gate;
   const directProviderAllowed = configuredProviderAllowed || (isLocalProviderEnabled(platform) && !isDecisionUnresolved('DEC-006'));
   const demoMode = options?.demoMode || process.env.DEMO_MODE === 'true' || !directProviderAllowed;

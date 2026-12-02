@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
     const { keyframes, product, script, demoMode, liveDemo, projectId, sourceArtifactId } = parsed.data;
     const selection = resolveSelection(selectionFields(product));
     const config = getPlatformConfig({ demoMode, liveDemo }); responseMode = config.mode;
-    const gate = selectionGate(selection, config.mode, 'video');
+    const gate = config.liveDemo ? undefined : selectionGate(selection, config.mode, 'video');
     if (gate) return publicErrorResponse(requestId, startedAt, gate.code, gate.message, gate.status, config.mode);
     if (liveDemo && !config.liveDemo) return publicErrorResponse(requestId, startedAt, 'live_demo_unavailable', 'Live demo mode is not enabled for this preview.', 503, config.mode);
     if (config.liveDemo) {
@@ -43,13 +43,17 @@ export async function POST(request: NextRequest) {
       const imageUrl = await resolveLiveProviderMediaUrl(firstKeyframe.imageUrl, request.url, 'image');
       const posterUrl = liveMediaProxyUrl(request.url, imageUrl.toString(), 'image');
       const profile = getPlatformProfileByLabel(selection.platform);
-      const duration = selection.durationSeconds as 15 | 30 | 60;
-      const task = await createLiveSeedanceTask({ prompt: script.seedancePrompt, imageUrl: imageUrl.toString(), duration, resolution: profile.output.aspectRatio === '9:16' ? '720p' : '720p' });
+      const selectedDurationSeconds = selection.durationSeconds;
+      const providerDurationSeconds = config.liveSeedanceDurationMap?.[String(selectedDurationSeconds) as '15' | '30' | '60'];
+      if (!providerDurationSeconds) return publicErrorResponse(requestId, startedAt, 'live_duration_unavailable', 'Live video generation is unavailable for this duration until a verified provider duration mapping is configured.', 503, config.mode);
+      const task = await createLiveSeedanceTask({ prompt: script.seedancePrompt, imageUrl: imageUrl.toString(), duration: providerDurationSeconds, resolution: profile.output.aspectRatio === '9:16' ? '720p' : '720p' });
       const statusUrl = new URL(`/api/jobs/${encodeURIComponent(task.taskId)}`, request.url);
       copyLivePreviewAuthQuery(request.url, statusUrl);
       statusUrl.searchParams.set('liveDemo', 'true');
       statusUrl.searchParams.set('posterUrl', posterUrl);
-      return NextResponse.json({ success: false, jobId: task.taskId, taskId: task.taskId, status: 'queued', source: 'byteplus', platformMode: 'byteplus', statusUrl: statusUrl.toString(), posterUrl, proxyPosterUrl: posterUrl, liveDemo: true, disclosure: 'Live demo output uses provider URLs and is not a durable cross-user archive.', requestId, elapsedMs: Date.now() - startedAt, metadata: { source: 'byteplus', platformMode: 'byteplus', status: 'queued', taskId: task.taskId, liveDemo: true, posterUrl, proxyPosterUrl: posterUrl, disclosure: 'Live demo output uses provider URLs and is not a durable cross-user archive.' } }, { status: 202 });
+      statusUrl.searchParams.set('selectedDurationSeconds', String(selectedDurationSeconds));
+      statusUrl.searchParams.set('providerDurationSeconds', String(providerDurationSeconds));
+      return NextResponse.json({ success: false, jobId: task.taskId, taskId: task.taskId, status: 'queued', source: 'byteplus', platformMode: 'byteplus', statusUrl: statusUrl.toString(), posterUrl, proxyPosterUrl: posterUrl, liveDemo: true, selectedDurationSeconds, actualDurationSeconds: providerDurationSeconds, disclosure: 'Live demo output uses provider URLs and is not a durable cross-user archive.', requestId, elapsedMs: Date.now() - startedAt, metadata: { source: 'byteplus', platformMode: 'byteplus', status: 'queued', taskId: task.taskId, liveDemo: true, selected: { durationSeconds: selectedDurationSeconds }, actualDurationSeconds: providerDurationSeconds, posterUrl, proxyPosterUrl: posterUrl, disclosure: 'Live demo output uses provider URLs and is not a durable cross-user archive.' } }, { status: 202 });
     }
     if (config.mode === 'byteplus') {
       if (!isConfiguredBytePlus(config)) return publicErrorResponse(requestId, startedAt, 'provider_capability_unverified', config.configurationError || 'Configured video generation is unavailable.', 503, config.mode);
